@@ -2903,3 +2903,26 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   Yerel DB TLS istisnası, env güven sınırı ve Developer lisansı açıklandı.
   HTTPS auth yazmaları/tüm runtime akışları/kalıcı DP anahtarları doğrulanmış
   değil. Sıradaki gün53; önceki günlerin eksik Docker kanıtları tamamlandı sayılmadı.
+
+### Gün 52 ek teşhis — 2026-11-30
+
+- Başlangıç git status temizdi. Mevcut Compose Setup'ın gizlenen stderr'i
+  adım/exit code ve sınırlı maskelenmiş stdout/stderr ile görünür yapıldı.
+  SQL girdisi/argüman/env dökümü yok; bilinen secret'lar, bağlantı parola/kullanıcı
+  alanları ve Authorization maskelenir. Türkçe kültür eşleşmesi CultureInvariant.
+- Gerçek hata sırası: migration uygulamada SQL207 Status; sonra filtered index
+  SQL1934 QUOTED_IDENTIFIER; sonra SQL207 OccupiedSeats; ardından SQL156 VIEW.
+  Status ve OccupiedSeats backfill'leri aynı idempotent batch'te erken derleniyordu.
+  CREATE VIEW kendi batch'inin ilk ifadesi olmalıydı. Üç mevcut migration'ın ilgili
+  SQL ifadelerine EXEC eklendi; aynı backfill/kapasite ret kuralları korundu.
+  Yeni migration/model/snapshot değişikliği yok; sqlcmd -I eklendi.
+- Düzeltme sonrası Setup exit0; istenen ikinci Setup da exit0. EF build/model
+  kontrolü, migration uygulama ve ayrı runtime SQL bağlantısı geçti. İkinci koşuda
+  migration geçmişi ve dört temel tablo sayısı, container ID/volume adı aynı.
+  Bu karşılaştırma bütün satır içeriklerinin checksum doğrulaması değildir.
+- scripts/verify-compose-diagnostics.ps1 exit0: sentetik secret/bağlantı/header
+  maskeleme, Türkçe kültür, çıktı sınırı ve gerçek alt süreç exit7/stdout/stderr.
+- DB/container/volume silinmedi; Init/parola reseti/izin genişletme yok.
+  Başlatma --no-recreate ile mevcut DB container'ını korur. Geçici migration SQL'i
+  finally ile temizlendi. API HTTP/volume recreate/full paketleri çalıştırılmadı;
+  önceki gün52'nin bu eksik kanıtları tamamlandı sayılmıyor.

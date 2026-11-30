@@ -29,12 +29,13 @@ namespace UniversityRegistration.Data.Migrations
                 )
                     THROW 51037, 'Existing active enrollments exceed capacity; migration aborted.', 1;
 
-                UPDATE o SET OccupiedSeats = CONVERT(int, x.ActiveCount)
+                -- Compile this update only after the new column exists in idempotent batches.
+                EXEC(N'UPDATE o SET OccupiedSeats = CONVERT(int, x.ActiveCount)
                 FROM dbo.CourseOfferings o
                 CROSS APPLY (
                     SELECT COUNT_BIG(*) AS ActiveCount FROM dbo.Enrollments e
                     WHERE e.CourseOfferingId = o.Id AND e.Status IN (1, 2)
-                ) x;
+                ) x;');
                 """);
 
             migrationBuilder.AddCheckConstraint(

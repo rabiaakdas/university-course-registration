@@ -2847,3 +2847,23 @@ Gerçek durum: restore/build, model uyumu, offline migration SQL üretimi,
 Compose sessiz yapılandırma ve secret dosyası koruma kontrolleri geçti.
 Daemon erişilemedi; gerçek build/API→DB/volume/kesinti testleri çalıştırılmadı.
 [Deney ve sınırlar](docs/day52-compose.md), [ADR](docs/adr/0052-compose-database.md).
+
+#### Gün 52 Setup teşhisi — 2026-11-30
+
+`pwsh -File scripts/compose.ps1 -Action Setup` artık adım adı, exit code ve
+maskeleme sonrası sınırlandırılmış stdout/stderr bildirir; argüman/SQL girdisi/
+environment dökümü yapmaz. Teşhiste üç mevcut migration'ın idempotent SQL batch
+sınırı sorunları bulundu: Status/OccupiedSeats backfill'i yeni sütun eklenmeden
+derleniyordu; CREATE VIEW, IF bloğunun içinde ayrı batch gerektiriyordu.
+İlgili SQL'ler EXEC ile ertelenerek düzeltildi. Ayrıca filtered index'ler için
+sqlcmd çağrılarına QUOTED_IDENTIFIER sağlayan `-I` eklendi. Migration kimlikleri,
+model/snapshot ve izin kapsamı değişmedi; uygulanmış migration tekrar çalışmaz.
+
+Gerçek Setup ve ardından bir tekrar koşusu exit0: EF build/model kontrolü,
+migration ve runtime bağlantısı geçti. Tekrarda migration geçmişi, Courses/
+Students/Enrollments/WaitlistEntries satır sayıları, container ID ve volume adı
+korundu. Init/parola reseti/silme yapılmadı; DB başlatma `--no-recreate` kullanır.
+API→DB HTTP, volume yeniden oluşturma ve full regresyon bu dar teşhiste denenmedi.
+Teşhis güvenliği testi: `pwsh -File scripts/verify-compose-diagnostics.ps1`
+(Türkçe kültürde User ID dahil maskeleme, uzunluk sınırı ve gerçek alt süreç
+stdout/stderr/exit7 deneyi; sentetik değerler, DB erişimi yok).

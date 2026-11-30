@@ -26,7 +26,8 @@ namespace UniversityRegistration.Data.Migrations
                 .Annotation("Relational:DefaultConstraintName", "DF_Enrollments_Status");
 
             // Writes must be stopped: preserve the old direct-registration meaning, not an approval audit.
-            migrationBuilder.Sql("UPDATE [Enrollments] SET [Status] = 2;");
+            // Defer compilation until ADD Status has executed in an idempotent script batch.
+            migrationBuilder.Sql("EXEC(N'UPDATE [Enrollments] SET [Status] = 2;');");
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_Enrollments_RejectionReason",

@@ -12,7 +12,22 @@ $owned=$false
 $testDirectory=$null
 $exitCode=0
 
-# Capture output; do not echo resolved configuration, SQL input or raw DB errors.
+$step='Environment check'
+function Step([string]$name) { $script:step=$name; Write-Host "STEP $name" }
+function MaskOutput([string]$value,[int]$limit=1600) {
+    if([string]::IsNullOrEmpty($value)){return '(empty)'}
+    $secrets=@(foreach($key in $settings.Keys){if($key -match '(?i)password|secret|token|connection'){$settings[$key]}})
+    $secrets+=@(Get-ChildItem Env: | Where-Object Name -Match '(?i)password|secret|token|connectionstrings' | ForEach-Object Value)
+    foreach($secret in ($secrets | Where-Object {$_} | Sort-Object Length -Descending)) {
+        $value=$value.Replace([string]$secret,'[redacted]')
+    }
+    $value=[regex]::Replace($value,'(?i)((?:password|pwd|user\s*id|uid|client\s*secret|access\s*token)\s*=\s*)(?:"(?:[^"]|"")*"|''(?:[^'']|'''')*''|[^;\r\n]*)','$1[redacted]',[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $value=[regex]::Replace($value,'(?i)(Authorization\s*:\s*(?:Bearer|Basic)\s+)\S+','$1[redacted]',[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $value=[regex]::Replace($value,'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]','')
+    if($value.Length -gt $limit){$value=$value.Substring(0,$limit)+' [truncated]'}
+    return $value
+}
+# Never print arguments, stdin, environment or resolved Compose configuration.
 function Native([string]$exe,[string[]]$arguments,[string]$inputText='',[int]$seconds=600) {
     $si=[Diagnostics.ProcessStartInfo]::new($exe)
     $si.WorkingDirectory=$repo; $si.UseShellExecute=$false
@@ -27,8 +42,15 @@ function Native([string]$exe,[string[]]$arguments,[string]$inputText='',[int]$se
         if(-not $writing.Wait([TimeSpan]::FromSeconds($seconds))){$p.Kill($true); throw "$exe input timed out."}
         $p.StandardInput.Close()
         if(-not $p.WaitForExit($seconds*1000)){$p.Kill($true); $p.WaitForExit(); throw "$exe timed out."}
-        $output=$stdout.GetAwaiter().GetResult(); $null=$stderr.GetAwaiter().GetResult()
-        if($p.ExitCode -ne 0){throw "$exe failed (exit $($p.ExitCode)); raw output suppressed to protect credentials."}
+        $output=$stdout.GetAwaiter().GetResult(); $errorOutput=$stderr.GetAwaiter().GetResult()
+        if($p.ExitCode -ne 0){
+            # Suppress any echoed stdin lines before formatting diagnostic output.
+            foreach($line in ($inputText -split '\r?\n' | Where-Object {$_.Length -gt 8})) {
+                $output=$output.Replace($line,'[stdin redacted]')
+                $errorOutput=$errorOutput.Replace($line,'[stdin redacted]')
+            }
+            throw "Step '$step', exit $($p.ExitCode). stdout: $(MaskOutput $output)`nstderr: $(MaskOutput $errorOutput)"
+        }
         return $output
     } finally {$p.Dispose()}
 }
@@ -38,10 +60,10 @@ function Compose([string[]]$arguments,[string]$inputText='',[int]$seconds=600) {
 function Sql([string]$text,[switch]$Runtime,[string]$Database='university_compose',[int]$Seconds=135) {
     if($Database -notin @('master','university_compose')){throw 'Unexpected database.'}
     if($Runtime){
-        $command='IFS= read -r SQLCMDPASSWORD; export SQLCMDPASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U university_runtime -C -b -r1 -l 5 -t 120 -d university_compose'
+        $command='IFS= read -r SQLCMDPASSWORD; export SQLCMDPASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -I -S localhost -U university_runtime -C -b -r1 -l 5 -t 120 -d university_compose'
         $text=$settings.SQL_RUNTIME_PASSWORD+"`n"+$text
     } else {
-        $command='export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -r1 -l 5 -t 120 -d '+$Database
+        $command='export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools18/bin/sqlcmd -I -S localhost -U sa -C -b -r1 -l 5 -t 120 -d '+$Database
     }
     Compose @('exec','-T','db','bash','-c',$command) ($text+"`n") $Seconds
 }
@@ -49,29 +71,41 @@ function Ready {
     $until=[DateTime]::UtcNow.AddSeconds(120)
     do {
         try {$null=Sql 'SET NOCOUNT ON; SELECT 1;' -Database master -Seconds 10; return} catch {
-            if([DateTime]::UtcNow -ge $until){throw 'SQL readiness failed within 120 seconds; no API was started.'}
+            if([DateTime]::UtcNow -ge $until){throw "SQL readiness deadline; last failure: $($_.Exception.Message)"}
             Start-Sleep -Milliseconds 750
         }
     } while($true)
 }
 function Prepare {
+    Step 'Compose validation'
     $null=Compose @('config','--quiet')
-    $null=Compose @('up','-d','db')
+    Step 'DB start'
+    $null=Compose @('up','-d','--no-recreate','db')
+    Step 'DB readiness'
     Ready
+    Step 'DB creation'
     $null=Sql "IF DB_ID(N'university_compose') IS NULL CREATE DATABASE university_compose;" -Database master
     $migration=Join-Path ([IO.Path]::GetDirectoryName($EnvFile)) ('migration-'+[Guid]::NewGuid().ToString('N')+'.sql')
     try {
+        Step 'EF tool restore'
         $null=Native dotnet @('tool','restore','--tool-manifest','dotnet-tools.json')
+        Step 'Model check'
         $null=Native dotnet @('ef','migrations','has-pending-model-changes','--project','UniversityRegistration.csproj')
+        Step 'Migration generation'
         $null=Native dotnet @('ef','migrations','script','--idempotent','--project','UniversityRegistration.csproj','--output',$migration)
+        Step 'Migration application'
         $null=Sql ([IO.File]::ReadAllText($migration))
     } finally {if(Test-Path -LiteralPath $migration){Remove-Item -LiteralPath $migration}}
     # Password alphabet is validated below; SQL identifiers are fixed.
     $password=$settings.SQL_RUNTIME_PASSWORD
+    Step 'Runtime login'
     $null=Sql "IF SUSER_ID(N'university_runtime') IS NULL CREATE LOGIN university_runtime WITH PASSWORD=N'$password', CHECK_POLICY=ON;" -Database master
+    Step 'Runtime user'
     $null=Sql "IF USER_ID(N'university_runtime') IS NULL CREATE USER university_runtime FOR LOGIN university_runtime;"
+    Step 'Runtime permissions'
     $null=Sql ([IO.File]::ReadAllText((Join-Path $repo 'sql/app/compose-runtime-permissions.sql')))
     # Existing passwords are not reset on repeated setup. This real login must succeed.
+    Step 'Runtime connection'
     $null=Sql 'SELECT TOP (1) Id FROM dbo.Courses;' -Runtime
     Write-Host 'PASS setup/migrations and runtime SQL login (existing data retained)'
 }
@@ -155,7 +189,7 @@ try {
         elseif($Action -eq 'Stop'){$null=Compose @('stop')}
         elseif($Action -eq 'Logs'){$output=Compose @('logs','--tail','40','api'); foreach($key in @('SQL_SA_PASSWORD','SQL_RUNTIME_PASSWORD')){$output=$output.Replace($settings[$key],'[redacted]')}; Write-Host $output}
     }
-} catch {[Console]::Error.WriteLine("FAIL compose: $($_.Exception.Message)"); $exitCode=1}
+} catch {[Console]::Error.WriteLine("FAIL compose [$step]: $(MaskOutput $_.Exception.Message 3600)"); $exitCode=1}
 finally {
     if($owned) {
         try {
