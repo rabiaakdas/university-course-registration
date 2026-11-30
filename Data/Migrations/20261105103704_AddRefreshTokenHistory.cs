@@ -50,9 +50,10 @@ namespace UniversityRegistration.Data.Migrations
                 table: "RefreshTokenRecords",
                 column: "TokenHash",
                 unique: true);
+            // On replay the source column is gone; compile only inside the migration guard.
             migrationBuilder.Sql("""
-                INSERT INTO RefreshTokenRecords (Id, SessionId, TokenHash, CreatedAtUtc)
-                SELECT NEWID(), Id, RefreshTokenHash, CreatedAtUtc FROM RefreshSessions;
+                EXEC(N'INSERT INTO RefreshTokenRecords (Id, SessionId, TokenHash, CreatedAtUtc)
+                SELECT NEWID(), Id, RefreshTokenHash, CreatedAtUtc FROM RefreshSessions;');
                 """);
             migrationBuilder.DropIndex(name: "UX_RefreshSessions_TokenHash", table: "RefreshSessions");
             migrationBuilder.DropColumn(name: "RefreshTokenHash", table: "RefreshSessions");

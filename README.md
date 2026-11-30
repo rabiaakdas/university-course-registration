@@ -2867,3 +2867,24 @@ API→DB HTTP, volume yeniden oluşturma ve full regresyon bu dar teşhiste dene
 Teşhis güvenliği testi: `pwsh -File scripts/verify-compose-diagnostics.ps1`
 (Türkçe kültürde User ID dahil maskeleme, uzunluk sınırı ve gerçek alt süreç
 stdout/stderr/exit7 deneyi; sentetik değerler, DB erişimi yok).
+
+#### Gün 52 Verify: RefreshTokenHash tekrar uygulama düzeltmesi
+
+`AddRefreshTokenHistory` içindeki eski sütundan veri taşıyan INSERT/SELECT,
+idempotent script'in IF NOT EXISTS korumasına rağmen SQL Server tarafından
+batch derlenirken bağlanıyordu. İlk uygulamada kaldırılan RefreshTokenHash,
+ikinci uygulamada SQL207 üretiyordu. Yalnız bu sabit veri taşıma SQL'i EXEC(N'…')
+ile ayrı derleme kapsamına alındı; migration koruması ve transaction sınırı korundu.
+Verify, temiz kurulumda yakaladığı aynı SQL metnini ikinci Setup'ta yeniden uygular.
+Yeni migration veya model/snapshot değişikliği yok.
+
+Doğrulamalar (2026-11-30):
+- `pwsh -File scripts/verify-course-writes.ps1 -Mode refresh-family`: exit0;
+  eski şemadaki oturum/token özeti ve hesap/akademik ilişkiler korundu,
+  taşınan token HTTPS üzerinden yenilendi; model/snapshot kontrolü geçti.
+- `pwsh -File scripts/compose.ps1 -Action Verify -AcceptSqlServerLicense`: exit0;
+  temiz SQL Server kurulumu ve aynı idempotent SQL'in ikinci uygulaması,
+  değişmeyen migration geçmişi/veri/ilişkiler, runtime izinleri, API→DB,
+  aynı volume ile DB yeniden oluşturma ve kesinti sonrası erişim geçti.
+Yalnız Verify'ın oluşturduğu Docker kaynakları temizlendi; mevcut yerel Compose
+DB/volume korunmuştur. Full regresyon ve Down bu dar düzeltmede çalıştırılmadı.

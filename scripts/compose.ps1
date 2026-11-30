@@ -11,6 +11,7 @@ $settings=@{}
 $owned=$false
 $testDirectory=$null
 $exitCode=0
+$verificationMigrationSql=$null
 
 $step='Environment check'
 function Step([string]$name) { $script:step=$name; Write-Host "STEP $name" }
@@ -94,7 +95,13 @@ function Prepare {
         Step 'Migration generation'
         $null=Native dotnet @('ef','migrations','script','--idempotent','--project','UniversityRegistration.csproj','--output',$migration)
         Step 'Migration application'
-        $null=Sql ([IO.File]::ReadAllText($migration))
+        $migrationSql=[IO.File]::ReadAllText($migration)
+        if($Action -eq 'Verify') {
+            # Apply the exact same captured script on clean install and replay.
+            if($null -eq $script:verificationMigrationSql){$script:verificationMigrationSql=$migrationSql}
+            $migrationSql=$script:verificationMigrationSql
+        }
+        $null=Sql $migrationSql
     } finally {if(Test-Path -LiteralPath $migration){Remove-Item -LiteralPath $migration}}
     # Password alphabet is validated below; SQL identifiers are fixed.
     $password=$settings.SQL_RUNTIME_PASSWORD

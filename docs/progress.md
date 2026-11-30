@@ -2926,3 +2926,28 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   Başlatma --no-recreate ile mevcut DB container'ını korur. Geçici migration SQL'i
   finally ile temizlendi. API HTTP/volume recreate/full paketleri çalıştırılmadı;
   önceki gün52'nin bu eksik kanıtları tamamlandı sayılmıyor.
+
+### Gün 52 Verify tekrar uygulama teşhisi — 2026-11-30
+
+- Başlangıç status temiz/main. AddRefreshTokenHistory idempotent SQL'inde
+  IF NOT EXISTS çalıştırma koruması, kaldırılmış RefreshTokenHash sütununa
+  referansın batch derlemesini engellemiyordu: ikinci uygulamada SQL207.
+- Sadece eski özetleri RefreshTokenRecords'a taşıyan sabit INSERT/SELECT
+  EXEC ile ertelendi. History koruması ve transaction değişmedi; hata yutma,
+  geçmişi elle değiştirme, yeni migration/model/snapshot düzenlemesi yok.
+- Compose Verify ilk Setup'ın SQL metnini bellekte saklayıp ikinci Setup'ta
+  aynısını uygular; yeniden üretilmiş farklı script ile replay kanıtı karışmaz.
+- refresh-family exit0: önceki şemadan aktif/iptal/süresi dolmuş oturumların
+  kimlik/hesap/son tarih/durum ve hash korunması, taşınan token ile HTTPS refresh,
+  hesap/profil/enrollment veri koruma; model ve migration uyumu doğrulandı.
+  Modun çağırdığı cookie/JWT/rol/kaynak/reset/refresh aile kontrolleri de geçti.
+- Compose Verify exit0: temiz DB ilk kurulum ve aynı idempotent script'in ikinci
+  uygulaması, history ve fixture ilişkilerinin korunması; gerçek API→DB GET,
+  runtime DML/sequence/kilit izinleri ve DDL reddi, aynı volume ile DB container
+  yeniden oluşturma, kesintide güvenli500 ve geri dönüşte erişim doğrulandı.
+- Verify'ın kendi container/ağ/volume/image/geçici dosyaları finally ile temizlendi.
+  LocalDB runner test satırları/anahtarları temizlendi ve HTTPS/API süreçleri kapandı;
+  runner'ın boş izole test DB'si kendi mevcut davranışı gereği bırakıldı.
+  Kullanıcının mevcut DB/container/volume'ü, app/lab ve izin kapsamı değiştirilmedi.
+- Full paket/Down ayrıca çalıştırılmadı; başarılı kontroller tekrar edilmedi.
+  Sıradaki gün53; önceki doğrulama eksikleri yalnız yukarıdaki kanıtlar ölçüsünde kapandı.
