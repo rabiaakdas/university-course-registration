@@ -2951,3 +2951,38 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   Kullanıcının mevcut DB/container/volume'ü, app/lab ve izin kapsamı değiştirilmedi.
 - Full paket/Down ayrıca çalıştırılmadı; başarılı kontroller tekrar edilmedi.
   Sıradaki gün53; önceki doğrulama eksikleri yalnız yukarıdaki kanıtlar ölçüsünde kapandı.
+
+### Gün 53 — Container runtime güvenliği ve kapanış
+
+- Başlangıç main/temiz status; gün51–52 Dockerfile/Compose ve ayrı Setup mevcut.
+  Docker Linux29.7.2/Compose5.5.1 üzerinde çalışıldı; OS ayarı değişmedi.
+- Dockerfile APP_UID1654, root sahipli kod ve700 DP key dizini. Compose readonly
+  rootfs, yalnız tmpfs/key volume yazılabilir; capability drop/no-new-privileges.
+  CPU1/512MiB, json-file10m×3; SQL Server kullanıcısı/belleği değiştirilmedi.
+- Program.cs yerleşik live/ready ve sabit loopback probe; DatabaseReadiness
+  timeout/cancellation ile SELECT1 bağlantı kontrolü. Yanıtlar yalnız durum,
+  no-store; DB/exception/secret ayrıntısı yok. Şema garantisi değil.
+- Host20s/Compose30s; exec ENTRYPOINT ve normal host signal akışı korundu.
+  Migration/seed runtime'a taşınmadı; runtime DDL yetkisi genişletilmedi.
+- Restore/build0 uyarı/0 hata. ContainerRuntime exit0: gerçek UID, dosya
+  yazma reddi/izinleri, kaynak/log inspect, live200/ready200, DB kesintisinde
+  live200/ready503/unhealthy/no restart, dönüşte healthy geçti.
+- 20 GET, 0 hata: ortalama7,8ms/maksimum11,1ms; yük sonrası tek örnek CPU6,67%,
+  bellek66,25MiB. Kapasite/peak/OOM garantisi değil; OOM deneyi yapılmadı.
+- Gerçek API SIGTERM: stopping/stopped, exit0,0,7s; restart sonrası kalıcı
+  fixture korundu. Ayrı test hostunda devam eden istek sinyal ile tamamlandı;
+  ikinci deney dış2s grace sonrası SIGKILL/137, completion/finally/stopped yok,
+  OOMKilled=false. Bunlar gerçek API DB transaction signal yarışı değildir.
+- İzole ilk/ikinci Setup, model/snapshot uyumu ve migration history/veri koruma
+  geçti. Yeni migration yok; app/lab/kalıcı Compose kaynakları kullanılmadı.
+  Test container/ağ/SQL+key volume/image/env/publish ve örnek hostlar temizlendi.
+- Sertifika/private-key bind mount, Compose HTTPS auth, at-rest key encryption
+  ve gerçek iş transaction'ında shutdown enjeksiyonu yapılmadı. Eski layer'daki
+  DP key'lerin volume'e otomatik taşınmadığı README'de açıklandı.
+- README/day53/ADR0053 eklendi. Sıradaki gün54.
+- Full regresyon bir kez exit0: HTTP/akademik kurallar, rowversion, kontenjan/
+  waitlist/idempotency invariant ve gerçek rollback, postcommit Observer,
+  hesap/cookie/JWT/refresh/reset/rol/sahiplik/CSRF/auth-abuse geçti. Başarılı
+  takımlar tekrarlanmadı. Bu full koşu browser/OIDC doğrulaması sayılmadı.
+  Runner kendi satırlarını/dosyalarını temizledi, API süreçlerini kapattı;
+  benzersiz LocalDB test DB'si mevcut runner politikasıyla seed ile bırakıldı.

@@ -7,7 +7,25 @@ using Microsoft.AspNetCore.Diagnostics;
 using System.Text.Json.Serialization;
 using UniversityRegistration.Accounts;
 
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using UniversityRegistration.Infrastructure;
+
+// Fixed loopback probe before host construction; no shell/curl needed.
+if (args is ["--health-probe"])
+{
+    try
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+        using var response = await client.GetAsync("http://127.0.0.1:8080/health/ready");
+        Environment.ExitCode = response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch { Environment.ExitCode = 1; }
+    return;
+}
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness>("database", tags: ["ready"],
+    timeout: TimeSpan.FromSeconds(4));
 if (!long.TryParse(builder.Configuration["EnrollmentPolicy:MaxCreditsPerTerm"],
     System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var creditLimit) || creditLimit <= 0)
     throw new InvalidOperationException("EnrollmentPolicy:MaxCreditsPerTerm zorunludur ve pozitif bir Int64 olmalıdır.");
@@ -67,6 +85,11 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthenticationAbuse();
 app.UseAuthorization();
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
+app.Lifetime.ApplicationStopping.Register(() => app.Logger.LogInformation("Application stopping"));
+app.Lifetime.ApplicationStopped.Register(() => app.Logger.LogInformation("Application stopped"));
 
 app.MapCourseEndpoints();
 app.MapAcademicTermEndpoints();

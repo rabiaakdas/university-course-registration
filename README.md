@@ -2888,3 +2888,45 @@ Doğrulamalar (2026-11-30):
   aynı volume ile DB yeniden oluşturma ve kesinti sonrası erişim geçti.
 Yalnız Verify'ın oluşturduğu Docker kaynakları temizlendi; mevcut yerel Compose
 DB/volume korunmuştur. Full regresyon ve Down bu dar düzeltmede çalıştırılmadı.
+
+### Gün 53 — Container runtime
+
+API image'i app (UID1654) ile çalışır. Compose uygulama dosya sistemini salt
+okunur tutar; yalnız 64 MiB /tmp tmpfs ve api-keys named volume yazılabilir.
+Anahtar dizini /app/.local/accounts/keys, sahibi1654, modu700. Normal Down
+iki named volume'ü de korur. Eski container'ın writable layer'ında anahtar varsa,
+yeniden oluşturmadan önce güvenli dış yedek/taşıma planlayın; yeni volume eski
+anahtarları kendiliğinden taşımaz. Linux dosya izni anahtar şifrelemesi değildir;
+disk/backup erişimi ve harici key encryption ayrıca yönetilmelidir. Sertifika/
+JWT key bind mount gerekiyorsa UID1654'e okuma izniyle salt okunur bağlayın;
+geniş chmod veya root override kullanmayın.
+
+```powershell
+# Mevcut secret env dosyasını kullanır; Init'i yeniden çalıştırmayın.
+pwsh -File scripts/compose.ps1 -Action Setup
+pwsh -File scripts/compose.ps1 -Action Up
+Invoke-WebRequest http://127.0.0.1:18080/health/live
+Invoke-WebRequest http://127.0.0.1:18080/health/ready
+pwsh -File scripts/compose.ps1 -Action Logs
+pwsh -File scripts/compose.ps1 -Action Stop
+# Yeni, izole DB/volume/port; yalnız kendi test kaynaklarını temizler:
+pwsh -File scripts/compose.ps1 -Action ContainerRuntime -AcceptSqlServerLicense
+```
+
+live DB kullanmaz; ready kısa bağlantı + SELECT 1 kontrolüdür, şema/migration
+uyumunu kanıtlamaz. Yanıt yalnız Healthy/Unhealthy, 200/503 ve no-store.
+Probe image'in .NET runtime'ını kullanır; curl/shell bağımlılığı yok.
+10s interval,5s timeout,3 hata,30s başlangıç toleransı: kısa kesinti toleransı
+karşılığında unhealthy işareti gecikebilir. Unhealthy otomatik restart değildir.
+
+API CPU1/bellek512MiB ve json-file 10m×3 başlangıç sınırlarıdır. SQL Server'a
+bu bellek sınırı uygulanmaz. Host20s, Compose30s kapanış bütçesi; zorla SIGKILL
+finally/StopAsync garantisi vermez. Migration hâlâ ayrı Setup komutundadır;
+runtime hesabına DDL eklenmedi. HTTP health/public GET, HTTPS kimlik akışının
+yerini almaz; cookie Secure/CSRF/authorization korunur.
+[Deney kapsamı ve sonuçlar](docs/day53-container-runtime.md).
+
+Gün53 gerçek sonuç: restore/build ve ContainerRuntime/full exit0. UID/dosya
+izinleri, health200→503→200, Docker healthy→unhealthy→healthy, kaynak/log
+ayarları ve gerçek API SIGTERM0,7s doğrulandı. Devam eden istek/forced-stop
+ayrı test hostunda denendi; gerçek API DB transaction signal yarışı/OOM yok.

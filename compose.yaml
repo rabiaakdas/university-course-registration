@@ -17,5 +17,21 @@ services:
       ConnectionStrings__UniversityDatabase: 'Server=db,1433;Database=university_compose;User ID=university_runtime;Password=${SQL_RUNTIME_PASSWORD:?Prepare the runtime password};Encrypt=True;TrustServerCertificate=True;Connect Timeout=5'
     ports:
       - '127.0.0.1:${API_PORT:-18080}:8080'
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1654,gid=1654,mode=1770
+    volumes:
+      - api-keys:/app/.local/accounts/keys
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1.0
+    mem_limit: 512m
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 volumes:
   sql-data:
+  api-keys:

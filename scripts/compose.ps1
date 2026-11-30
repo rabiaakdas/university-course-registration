@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Init','Setup','Up','Logs','Stop','Down','Verify')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Init','Setup','Up','Logs','Stop','Down','Verify','ContainerRuntime')][string]$Action,
     [string]$EnvFile = '.local/compose/local.env',
     [switch]$AcceptSqlServerLicense
 )
@@ -96,7 +96,7 @@ function Prepare {
         $null=Native dotnet @('ef','migrations','script','--idempotent','--project','UniversityRegistration.csproj','--output',$migration)
         Step 'Migration application'
         $migrationSql=[IO.File]::ReadAllText($migration)
-        if($Action -eq 'Verify') {
+        if($Action -in @('Verify','ContainerRuntime')) {
             # Apply the exact same captured script on clean install and replay.
             if($null -eq $script:verificationMigrationSql){$script:verificationMigrationSql=$migrationSql}
             $migrationSql=$script:verificationMigrationSql
@@ -146,6 +146,7 @@ function WaitApi {
     $until=[DateTime]::UtcNow.AddSeconds(60)
     do {try {$null=ReadCourses; return} catch {if([DateTime]::UtcNow -ge $until){throw 'API DB-backed GET failed.'}; Start-Sleep -Milliseconds 500}} while($true)
 }
+if($Action -eq 'ContainerRuntime'){. (Join-Path $PSScriptRoot 'container-runtime.ps1')}
 Push-Location $repo
 try {
     $EnvFile=[IO.Path]::GetFullPath($EnvFile,$repo)
@@ -154,7 +155,7 @@ try {
         if((Native docker @('info','--format','{{.OSType}}')).Trim() -ne 'linux'){throw 'A running Linux Docker engine is required.'}
         $null=Native docker @('compose','version')
         if((Native docker @('info','--format','{{.Architecture}}')).Trim() -notin @('x86_64','amd64')){throw 'SQL Server containers require a supported x86-64 Linux engine.'}
-        if($Action -eq 'Verify') {
+        if($Action -in @('Verify','ContainerRuntime')) {
             $id=[Guid]::NewGuid().ToString('N')
             $testDirectory=Join-Path $repo ".local/compose/test-$id"
             $EnvFile=Join-Path $testDirectory 'test.env'
@@ -163,7 +164,7 @@ try {
             NewEnvironment "university-test-$id" $port
         }
         LoadEnvironment
-        if($Action -eq 'Verify') {
+        if($Action -in @('Verify','ContainerRuntime')) {
             foreach($kind in @('container','network','volume')) {
                 if(-not [string]::IsNullOrWhiteSpace((Native docker @($kind,'ls','-q','--filter',"label=com.docker.compose.project=$($settings.COMPOSE_PROJECT_NAME)")))){throw 'Unexpected pre-existing test resources.'}
             }
@@ -177,9 +178,11 @@ try {
             $rows=@(ReadCourses)
             if($rows.Count -ne 1 -or $rows[0].code -ne 'COMPOSE52' -or $rows[0].name -ne 'Compose persistence fixture'){throw 'Unexpected public API fixture.'}
             $courseId=$rows[0].id
+            if($Action -eq 'ContainerRuntime'){RuntimeHealthy}
             $dbBefore=(Compose @('ps','-q','db')).Trim()
             $historyBefore=Sql 'SET NOCOUNT ON; SELECT MigrationId FROM dbo.__EFMigrationsHistory ORDER BY MigrationId;'
             $null=Compose @('stop','db')
+            if($Action -eq 'ContainerRuntime'){RuntimeOutage}
             $response=Invoke-WebRequest "http://127.0.0.1:$($settings.API_PORT)/courses" -SkipHttpErrorCheck -TimeoutSec 20
             if($response.StatusCode -ne 500 -or $response.Headers['Content-Type'] -notmatch 'application/problem\+json' -or $response.Content -match 'SqlException|Password=|Server=db'){throw 'Unsafe/unexpected outage response.'}
             $null=Compose @('up','-d','--force-recreate','db'); Ready; WaitApi
@@ -190,6 +193,7 @@ try {
             if($after.Count -ne 1 -or $after[0].id -ne $courseId -or $after[0].name -ne $rows[0].name){throw 'Persistence/setup replay changed data.'}
             $null=Sql "IF (SELECT COUNT_BIG(*) FROM dbo.CourseOfferings o JOIN dbo.Courses c ON c.Id=o.CourseId JOIN dbo.AcademicTerms t ON t.Id=o.AcademicTermId WHERE c.Code=N'COMPOSE52' AND t.Name=N'COMPOSE52' AND o.Capacity=2)<>1 THROW 51000,'Relationship not preserved',1;" -Runtime
             Write-Host 'PASS API->db DNS, runtime DML/sequence/locks/DDL denial, volume recreation, outage recovery, second setup and relationships'
+            if($Action -eq 'ContainerRuntime'){RuntimeHealth ready 200; WaitDockerHealth healthy; RuntimeShutdown}
         } elseif($Action -eq 'Setup'){Prepare}
         elseif($Action -eq 'Up'){Prepare; $null=Compose @('up','-d','--build','api'); WaitApi; Write-Host 'API ready (DB-backed GET).'}
         elseif($Action -eq 'Down'){$null=Compose @('down'); Write-Host 'Stopped; named data volume retained.'}
@@ -202,7 +206,7 @@ finally {
         try {
             $volumes=Native docker @('volume','ls','-q','--filter',"label=com.docker.compose.project=$($settings.COMPOSE_PROJECT_NAME)")
             foreach($volume in ($volumes -split '\r?\n' | Where-Object {$_})) {
-                if($volume -ne "$($settings.COMPOSE_PROJECT_NAME)_sql-data"){throw 'Unexpected volume; cleanup refused.'}
+                if($volume -notin @("$($settings.COMPOSE_PROJECT_NAME)_sql-data","$($settings.COMPOSE_PROJECT_NAME)_api-keys")){throw 'Unexpected volume; cleanup refused.'}
             }
             $null=Compose @('down','--volumes')
             $images=Native docker @('image','ls','-q',$settings.API_IMAGE)
