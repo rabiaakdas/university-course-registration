@@ -2987,3 +2987,44 @@ arasında küçük bir aralık vardır. Diğer API süreçleri, seed/SQL ve dı�
 otomatik bildirilmez; TTL global strong consistency sağlamaz. Eski nesiller
 30s TTL/100 sonuç birimi bütçesinde kalır, genel cache temizlenmez. Invalidation
 stampede kilidi değildir. [Deney ve sınırlar](docs/day56-cache-invalidation.md).
+
+### Gün 57 — İki API için ortak Redis katalog cache'i
+
+Compose artık Redis'i yalnız iç ağda `redis:6379` ile kullanır; host portu açılmaz.
+API'de `CatalogCache:Backend=Redis`, `ConnectionStrings:CatalogRedis` ve uygulama/ortamı
+ayıran `CatalogCache:Prefix` gerekir. Compose varsayılanı `university:compose`;
+farklı DB'ler aynı Redis'i kullanıyorsa **farklı önekler** zorunludur. Tek API için
+`Backend=Memory` (varsayılan) önceki 100 sonuç birimi bütçesini korur. Redis modunda
+ikinci bir yerel payload cache'i yoktur.
+
+Kapsam değişmedi: filtresiz offset katalog ilk 5 sayfa, pageSize10/20/50;
+absolute TTL30s. Keyset/filtreli sorgular DB'ye gider. Başarılı Course POST/PUT
+commit'inden sonra ortak rastgele nesil değiştirilir. Aynı önekteki diğer API'nin
+sonraki isteği yeni nesli okur. Bozuk/eksik/uyumsuz payload DB'den yeniden yüklenir.
+SQL commit'i sonrası Redis hatası **503 `course_committed_cache_unavailable`** döner:
+ders kaydedilmiştir, yazmayı otomatik tekrar etmeyin. Detay GET ile sonucu kontrol
+edin. Redis okuma hatası güvenli500'dür; otomatik fallback yoktur.
+
+```powershell
+# Mevcut secret hazırlığı ve açık migration sırası korunur.
+pwsh -File scripts/compose.ps1 -Action Setup
+# İki API, aynı DB/Redis; Compose 2.24.4+ (!override), mevcut sürüm5.5.1.
+docker compose --env-file .local/compose/local.env -f compose.yaml -f compose.two-api.yaml up -d --build api api2
+Invoke-RestMethod http://127.0.0.1:18080/courses/catalog
+Invoke-RestMethod http://127.0.0.1:18081/courses/catalog
+docker compose --env-file .local/compose/local.env -f compose.yaml -f compose.two-api.yaml down
+# Yalnız kendi benzersiz Redis container'ı/LocalDB/HTTPS süreçleriyle test:
+pwsh -File scripts/verify-distributed-cache.ps1
+```
+
+Portlar `API_PORT`/`API2_PORT` ile değiştirilebilir; ikisi de loopback'e bağlıdır.
+HTTP örnekleri yalnız public okuma içindir; cookie yazmaları mevcut HTTPS/CSRF
+kurulumunu gerektirir. `down` veri volume'ünü silmez. Redis: maxmemory64mb,
+volatile-lru, container128m/0.5CPU; bunlar kapasite garantisi değildir. Eski nesil
+payload'ları TTL ile gider; nesil anahtarı TTL almaz. Cache için Redis persistence
+kapalıdır. İç ağ güven sınırıdır; ortak/uzak ortama geçişte ACL/TLS ve secret
+kurulumu ayrıca gerekir. Redis'e dış erişim açılmadı.
+
+Bu oturumda restore/build, MemoryCache commit/yarış ve full kontrolleri geçti;
+Docker daemon engeli nedeniyle gerçek Redis/iki API deneyi **çalıştırılamadı**.
+[57. gün kapsam ve sonuçları](docs/day57-distributed-cache.md).

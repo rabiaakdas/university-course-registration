@@ -3,23 +3,46 @@ using UniversityRegistration.Contracts;
 
 namespace UniversityRegistration.Application;
 
-// Dedicated singleton owner. DI disposes it; no scoped reader/context is retained.
+// One backend per process, never a local payload tier in front of Redis.
 public sealed class CatalogCache : IDisposable
 {
-    readonly MemoryCache entries;
+    readonly MemoryCache? entries;
+    readonly RedisCatalogCache? redis;
     long generation;
     public long Generation => Interlocked.Read(ref generation);
     public void AdvanceGeneration() => Interlocked.Increment(ref generation);
     public CatalogCache(int capacity = 100) => entries = new(new MemoryCacheOptions { SizeLimit = capacity });
-    public bool TryGetValue(CatalogCacheKey key, out CourseCatalogResponse? result) => entries.TryGetValue(key, out result);
+    public CatalogCache(RedisCatalogCache redis) => this.redis = redis;
+    public bool TryGetValue(CatalogCacheKey key, out CourseCatalogResponse? result) => entries!.TryGetValue(key, out result);
     public void Set(CatalogCacheKey key, CourseCatalogResponse result, TimeSpan lifetime) =>
-        entries.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = lifetime });
-    public void Dispose() => entries.Dispose();
+        entries!.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = lifetime });
+    public async Task<string> GetGenerationAsync(CancellationToken ct) => redis is null
+        ? Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) : await redis.GetGenerationAsync(ct);
+    public async Task<CourseCatalogResponse?> GetAsync(CatalogCacheKey key, CancellationToken ct)
+    {
+        if (redis is not null) return await redis.GetAsync(key, ct);
+        return TryGetValue(key, out var result) ? result : null;
+    }
+    public Task SetAsync(CatalogCacheKey key, CourseCatalogResponse result, TimeSpan lifetime, CancellationToken ct)
+    {
+        if (redis is not null) return redis.SetAsync(key, result, lifetime, ct);
+        Set(key, result, lifetime);
+        return Task.CompletedTask;
+    }
+    // Deliberately not cancellable by the HTTP request after a known SQL commit.
+    public async Task<bool> InvalidateAfterCommitAsync()
+    {
+        if (redis is not null) return await redis.InvalidateAfterCommitAsync();
+        AdvanceGeneration();
+        return true;
+    }
+    public void Dispose() => entries?.Dispose(); // Redis owner is separately disposed by DI.
 }
 
-// The type namespaces the key. Sort is fixed Id ASC; change Version when the response/order changes.
-public sealed record CatalogCacheKey(long Generation, int Version, string? Search, int? Credits, int Page, int PageSize)
+public sealed record CatalogCacheKey(string Generation, int Version, string? Search, int? Credits, int Page, int PageSize)
 {
     public static CatalogCacheKey From(CourseCatalogQuery query, long generation = 0) =>
+        From(query, generation.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    public static CatalogCacheKey From(CourseCatalogQuery query, string generation) =>
         new(generation, 1, string.IsNullOrEmpty(query.Search) ? null : query.Search, query.Credits, query.Page, query.PageSize);
 }

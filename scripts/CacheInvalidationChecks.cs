@@ -19,7 +19,7 @@ using UniversityRegistration.Models;
 static class CacheInvalidationChecks
 {
     static void Check(bool value,string message){if(!value)throw new BehaviorFailure("Cache invalidation: "+message);}
-    sealed class Observation : DbCommandInterceptor, ILoggerProvider, ILogger
+    internal sealed class Observation : DbCommandInterceptor, ILoggerProvider, ILogger
     {
         public int Sql,Hits,Misses;
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,CommandExecutedEventData data,DbDataReader result,CancellationToken ct=default)
@@ -33,7 +33,7 @@ static class CacheInvalidationChecks
     }
     // EF closes this reader only after ToListAsync has enumerated/materialized every DTO.
     // Pause disposal, before ReadAsync returns and the production endpoint calls cache.Set.
-    sealed class MaterializedGate : DbCommandInterceptor
+    internal sealed class MaterializedGate : DbCommandInterceptor
     {
         int armed;
         public readonly TaskCompletionSource<int> Reached=new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -3070,3 +3070,31 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   nesil artmaması da geçti; katalog/akademik/transaction/Observer/kimlik/erişim
   sözleşmeleri korundu. API durduruldu, test satırları temizlendi; full izole DB
   seed verisiyle bırakıldı. Başarısız davranış kontrolü yok.
+
+## Gün 57 — Redis dağıtık katalog cache'i
+
+- 54–56 temeli koddan doğrulandı. Microsoft Redis provider10.0.14, required DTO
+  serialization/version doğrulaması, uygulama/ortam/query/nesil anahtarları eklendi.
+  SET NX + rastgele shared generation, noTTL metadata, pinned generation read/write;
+  kesin Course commit sonrası invalidation ve açık503 commit-sonrası-hata sözleşmesi.
+- Compose iç Redis,64mb volatile-lru/128m container, ikinci API override ve izole
+  iki HTTPS child-process test modu. Yerel Memory alternatifi korunur, Redis'te
+  local payload katmanı yok. Migration/model farkı yok.
+- Restore/build ve cache-invalidation gerçek LocalDB/HTTPS geçti: miss2/hit0,
+  geç materialized eski okuma yeni nesli kirletmiyor (Memory modu). Full bir kez
+  exit0; model/snapshot kontrolü başarılı.
+- Redis hedefli kontrol Docker Linux daemon ön koşulunda durdu; iki API ortak hit,
+  restart, Redis serialization/NX/metadata kaybı/yarış deneyleri hazırlanmış ama
+  çalıştırılmamıştır. CLI Compose5.5.1 mevcut; daemon erişilemiyor. Başarılı full
+  sonucunu Redis doğrulaması saymıyoruz. OS ayarı değiştirilmedi.
+- SQL–Redis commit aralığı, dış yazmalar, restore/eski namespace riski, concurrent
+  miss ve Redis availability sınırları açık. NuGet mevcut Identity/Bcl.Cryptography
+  bağımlılıklarında NU1902/NU1903 bildiriyor; ayrı paket güncellemesi yapılmadı.
+- README/day57/ADR0057 ve tekrar çalıştırma komutu güncellendi. Sıradaki gün58.
+- Ek kontrol: cache-policy exit0; Memory modunda cold2/hit0/expiry2/restart2,
+  kapasite reddinde doğru DB yanıtı, bozuk girdi0SQL, hata cache'lememe ve immutable
+  sonuçlar geçti. Base+iki API Compose `config --quiet` placeholder ortamıyla
+  daemon gerektirmeden doğrulandı; bu container çalışması kanıtı değildir.
+- Bu oturumun üç kayıtlı LocalDB test DB'si, aktif bağlantı olmadığı kontrol edilerek
+  kaldırıldı; başka DB'ye dokunulmadı. Test API süreçleri/sertifikaları kapatıldı;
+  Redis container oluşturulamadı. Bekleyen eski doğrulama süreci de sonlandırıldı.

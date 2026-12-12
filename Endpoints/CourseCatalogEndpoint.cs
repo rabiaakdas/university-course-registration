@@ -17,8 +17,9 @@ public static class CourseCatalogEndpoint
         if (!CatalogCachePolicy.Accepts(query))
             return Results.Ok(await reader.ReadAsync(query, ct));
         // Pin before lookup/DB. A late load can populate only its original generation.
-        var key = CatalogCacheKey.From(query, cache.Generation);
-        if (cache.TryGetValue(key, out var cached))
+        var key = CatalogCacheKey.From(query, await cache.GetGenerationAsync(ct));
+        var cached = await cache.GetAsync(key, ct);
+        if (cached is not null)
         {
             logger.LogInformation(new EventId(5401, "CatalogCacheHit"), "Catalog cache hit");
             return Results.Ok(cached);
@@ -28,7 +29,7 @@ public static class CourseCatalogEndpoint
         var result = await reader.ReadAsync(query, ct);
         watch.Stop();
         ct.ThrowIfCancellationRequested();
-        cache.Set(key, result, policy.Lifetime);
+        await cache.SetAsync(key, result, policy.Lifetime, ct);
         logger.LogInformation(new EventId(5403, "CatalogCacheLoaded"), "Catalog reader completed in {ElapsedMs} ms", watch.Elapsed.TotalMilliseconds);
         return Results.Ok(result);
     }

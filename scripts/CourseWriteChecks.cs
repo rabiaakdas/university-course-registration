@@ -17,6 +17,7 @@ using UniversityRegistration.Models;
 
 var root = args[0];
 var mode = args.Length > 1 ? args[1] : "full";
+if(mode=="distributed-cache-host"){await DistributedCacheChecks.Host(args.Skip(2).ToArray());return;}
 if(mode=="memory-cache-host"){await MemoryCacheChecks.Host();return;}
 var reverse = args.Length > 2 && bool.Parse(args[2]);
 var probe = args.Length > 3 && bool.Parse(args[3]);
@@ -123,12 +124,13 @@ catch (Exception ex)
     return;
 }
 Console.WriteLine("Test DB: " + database);
-if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache" or "cache-policy" or "cache-invalidation")
+if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache" or "cache-policy" or "cache-invalidation" or "distributed-cache")
 {
     try
     {
         // Isolation owns a schema-free fresh DB; other labs retain their existing migration setup.
-        if (mode == "cache-invalidation"){await CacheInvalidationChecks.Run(root,Db);}
+        if (mode == "distributed-cache"){await DistributedCacheChecks.Run(root,Db);}
+        else if (mode == "cache-invalidation"){await CacheInvalidationChecks.Run(root,Db);}
         else if (mode is "memory-cache" or "cache-policy"){CachePolicyChecks.Run();await MemoryCacheChecks.Run(root,Db);}
         else if (mode == "database-operations")
         { await DatabaseOperationsChecks.Run(root, connection); }

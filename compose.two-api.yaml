@@ -1,0 +1,8 @@
+# Optional second API; same internal DB/Redis and cache prefix. Only loopback HTTP is published.
+services:
+  api2:
+    extends:
+      file: compose.yaml
+      service: api
+    ports: !override
+      - '127.0.0.1:${API2_PORT:-18081}:8080'

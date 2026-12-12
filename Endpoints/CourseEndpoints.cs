@@ -41,7 +41,7 @@ public static class CourseEndpoints
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (CourseWriteErrors.IsDuplicateCode(ex)) { return CodeConflict(); }
         // SaveChanges owns and completed the DB transaction. No cancellation check after commit.
-        cache.AdvanceGeneration();
+        if (!await cache.InvalidateAfterCommitAsync()) return InvalidationFailed();
         return Results.Created($"/courses/{course.Id}", new { course.Id, course.Code, course.Name, course.Credits });
     }
 
@@ -72,7 +72,7 @@ public static class CourseEndpoints
                 extensions: new Dictionary<string, object?> { ["code"] = "course_version_conflict" });
         }
         catch (DbUpdateException ex) when (CourseWriteErrors.IsDuplicateCode(ex)) { return CodeConflict(); }
-        cache.AdvanceGeneration();
+        if (!await cache.InvalidateAfterCommitAsync()) return InvalidationFailed();
         return Results.Ok(new CourseDetailDto(course.Id, course.Code, course.Name, course.Credits, course.RowVersion));
     }
 
@@ -82,6 +82,10 @@ public static class CourseEndpoints
             || Transaction.Current is not null)
             throw new InvalidOperationException("Course writes require an independently committed SaveChanges.");
     }
+
+    private static IResult InvalidationFailed() => Results.Problem(statusCode: 503,
+        title: "Ders kaydedildi; katalog güncelliği doğrulanamadı. Yazmayı otomatik tekrarlamayın.",
+        extensions: new Dictionary<string, object?> { ["code"] = "course_committed_cache_unavailable" });
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, title: "Ders bulunamadı.");
     private static IResult CodeConflict() => Results.Problem(statusCode: 409, title: "Ders kodu zaten kullanılıyor.");
