@@ -25,13 +25,27 @@ public static class CourseCatalogEndpoint
             return Results.Ok(cached);
         }
         logger.LogInformation(new EventId(5402, "CatalogCacheMiss"), "Catalog cache miss");
-        var watch = Stopwatch.StartNew();
-        var result = await reader.ReadAsync(query, ct);
-        watch.Stop();
-        ct.ThrowIfCancellationRequested();
-        await cache.SetAsync(key, result, policy.Lifetime, ct);
-        logger.LogInformation(new EventId(5403, "CatalogCacheLoaded"), "Catalog reader completed in {ElapsedMs} ms", watch.Elapsed.TotalMilliseconds);
-        return Results.Ok(result);
+        var gate = cache.Loads.Gate(key);
+        logger.LogInformation(new EventId(5901, "CatalogLoadWait"), "Catalog load gate requested");
+        await gate.WaitAsync(ct);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            cached = await cache.GetAsync(key, ct);
+            if (cached is not null)
+            {
+                logger.LogInformation(new EventId(5902, "CatalogSecondCheckHit"), "Catalog second check hit");
+                return Results.Ok(cached);
+            }
+            var watch = Stopwatch.StartNew();
+            var result = await reader.ReadAsync(query, ct);
+            watch.Stop();
+            ct.ThrowIfCancellationRequested();
+            await cache.SetAsync(key, result, policy.NextLifetime(), ct);
+            logger.LogInformation(new EventId(5403, "CatalogCacheLoaded"), "Catalog reader completed in {ElapsedMs} ms", watch.Elapsed.TotalMilliseconds);
+            return Results.Ok(result);
+        }
+        finally { gate.Release(); }
     }
     public static async Task<IResult> GetKeysetAsync(CourseCatalogReader reader,HttpRequest http,CancellationToken ct,
         string? search=null,int? credits=null,int? afterId=null,int pageSize=20)

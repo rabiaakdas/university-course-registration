@@ -3055,3 +3055,17 @@ eski sürümle PUT409 verir, sunucu sürümü kendiliğinden yenilemez. Aynı bi
 kimliğin tekrarı SQL'i azaltır, farklı kimlik akışı ayrı miss üretir. TTL kesin
 anahtar sayısı sınırı değildir; Redis'in mevcut bellek/eviction sınırı korunur.
 [58. gün gerçek sonuçlar ve sınırlar](docs/day58-negative-cache.md).
+
+### Gün 59 — Katalog stampede ve jitter
+
+Cache'e kabul edilen offset katalog sorgularında süreç başına32 sabit kapı ve
+ikinci cache kontrolü kullanılır. Varsayılan payload TTL25–30s; hit ömrü uzatmaz.
+Nesil/detail TTL politikaları değişmez. Çoklu API için tek yükleme garantisi yok.
+
+    pwsh -File scripts/verify-distributed-cache.ps1 -Mode stampede
+
+Redis yokken ek gerçek LocalDB kontrolü:
+
+    pwsh -File scripts/verify-course-writes.ps1 -Mode stampede-memory
+
+[Gerçek sonuçlar ve sınırlar](docs/day59-cache-stampede.md).

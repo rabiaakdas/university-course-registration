@@ -1,4 +1,4 @@
-param([ValidateSet("distributed-cache","negative-cache")][string]$Mode="distributed-cache")
+param([ValidateSet("distributed-cache","negative-cache","stampede")][string]$Mode="distributed-cache")
 # Owns a disposable Redis only. SQL fixture is the runner's unique LocalDB, never app/lab.
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent

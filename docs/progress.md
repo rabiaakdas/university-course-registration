@@ -3122,3 +3122,29 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   resource-access/IDOR/401-403-404/CSRF dahil geçti. Ayrıca ayrı tekrar yapılmadı.
   Full'ün seed ile bıraktığı bu koşuya ait DB, aktif bağlantı yokluğu kontrolünden
   sonra kaldırıldı; hedefli test kendi DB'sini sildiği doğrulandı. App/lab'a dokunulmadı.
+
+## 59. gün — Yerel katalog koordinasyonu ve TTL jitter
+
+- 57–58 kodu mevcut; Redis ortam doğrulaması tamamlanmış varsayılmadı.
+- CatalogCache sahibi32 sabit SemaphoreSlim; tam nesilli anahtar ile kapı seçimi,
+  cancellation bekleme, ikinci lookup ve başlangıç nesline Set. Scoped reader
+  korunur. Katalog TTL üst sınırının5/6–1 aralığı (varsayılan25–30s).
+  Detail/negatif cache, kişisel veri, keyset ve cache dışı sorgular değişmedi.
+- Restore/build başarılı; NU1902/NU1903 mevcut uyarıları sürüyor.
+  stampede-memory gerçek LocalDB: 8 istek,1 yükleme/2 SQL/7 ikinci kontrol hit;
+  bekleyen/yükleyen iptali, gerçek SQL hatası sonrası ilerleme, farklı kapılarda
+  paralellik, aynı kapıda doğru ayrı sayfalar, sabit32 ve jitter sınırları geçti.
+  Mevcut gerçek HTTPS commit/invalidation/eski materialize okuma yarışı tekrar
+  kullanıldı. Model/snapshot uyumlu; migration yok.
+- İlk testte çakışma varsayımı başarısızdı; dağılım/test düzeltmesi sonrası geçti.
+  Runner'ın ilk yanlış yönlendirmesinde geçen negative-cache-memory stampede
+  kanıtı sayılmadı. Son eşgüdüm iyileştirmesinde yalnız hedefli takım tekrarlandı.
+- Full bir kez exit0: course-version/resource-access ve mevcut güvenlik/kayıt
+  regresyonları dahil. Hedefli kaynaklar temizlendi; full'ün bıraktığı yalnız
+  bu çalışmaya ait seed DB, aktif bağlantı kontrolünden sonra kaldırıldı.
+- Redis wrapper Docker daemon ön koşulunda durdu: gerçek Redis TTL/hit ile
+  uzamama ve iki gerçek API'nin ortak Redis yüklemesi kodlandı ama çalıştırılmadı.
+  Koordinasyonsuz referans deneyi yapılmadı; Memory kanıtı Redis yerine geçmez.
+- README/day59/ADR0059: hot key/stampede, ikinci kontrol, sabit kapı çakışma maliyeti,
+  iptal/hata, jitter ve süreçler arası sınır. SQL–Redis commit aralığı sürer;
+  distributed lock/single-flight garantisi yok. Sıradaki gün60.

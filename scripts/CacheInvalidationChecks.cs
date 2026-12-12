@@ -128,7 +128,10 @@ static class CacheInvalidationChecks
             Check(cache.Generation==oldGeneration&&!cache.TryGetValue(CatalogCacheKey.From(new(),oldGeneration),out _),"A pinned old generation, not cached yet");
             var winner=await Write(HttpMethod.Put,"/courses/"+rows[0].Id,new{code=rows[0].Code,name="Race current",credits=2,rowVersion=await Version()});
             Check(winner.Status==200&&cache.Generation==oldGeneration+1,"B commit and real invalidation complete");rows[0].Name="Race current";
-            await Page(1,20,false); // C starts after B, while A remains gated; separate request/context.
+            // A and C may share a fixed stripe. Never wait for C while holding A at the test barrier.
+            bool collision=cache.Loads.GateIndex(CatalogCacheKey.From(new(),oldGeneration))==cache.Loads.GateIndex(CatalogCacheKey.From(new(),cache.Generation));
+            if(collision)gate.Release.TrySetResult();
+            await Page(1,20,false); // C starts after B; separate request/context.
             gate.Release.TrySetResult();Expected(await oldRead.WaitAsync(TimeSpan.FromSeconds(20)),1,20,"Race old");oldRead=null;
             Check(cache.TryGetValue(CatalogCacheKey.From(new(),oldGeneration),out var old)&&old!.Items[0].Name=="Race old","A late fill only old key");
             await Page(1,20,true);

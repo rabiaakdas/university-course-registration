@@ -6,6 +6,7 @@ namespace UniversityRegistration.Application;
 // One backend per process, never a local payload tier in front of Redis.
 public sealed class CatalogCache : IDisposable
 {
+    public CatalogLoadCoordinator Loads { get; } = new();
     readonly MemoryCache? entries;
     readonly RedisCatalogCache? redis;
     long generation;
@@ -59,7 +60,7 @@ public sealed class CatalogCache : IDisposable
         AdvanceGeneration();
         return true;
     }
-    public void Dispose() => entries?.Dispose(); // Redis owner is separately disposed by DI.
+    public void Dispose() { entries?.Dispose(); Loads.Dispose(); } // Redis owner is separately disposed by DI.
 }
 
 public sealed record CatalogCacheKey(string Generation, int Version, string? Search, int? Credits, int Page, int PageSize)
