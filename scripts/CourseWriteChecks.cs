@@ -123,12 +123,13 @@ catch (Exception ex)
     return;
 }
 Console.WriteLine("Test DB: " + database);
-if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache" or "cache-policy")
+if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache" or "cache-policy" or "cache-invalidation")
 {
     try
     {
         // Isolation owns a schema-free fresh DB; other labs retain their existing migration setup.
-        if (mode is "memory-cache" or "cache-policy"){CachePolicyChecks.Run();await MemoryCacheChecks.Run(root,Db);}
+        if (mode == "cache-invalidation"){await CacheInvalidationChecks.Run(root,Db);}
+        else if (mode is "memory-cache" or "cache-policy"){CachePolicyChecks.Run();await MemoryCacheChecks.Run(root,Db);}
         else if (mode == "database-operations")
         { await DatabaseOperationsChecks.Run(root, connection); }
         else if (mode == "index-performance")
@@ -360,7 +361,7 @@ try
     var commands = new CommandCounter();
     await using (var db = new UniversityDbContext(new DbContextOptionsBuilder<UniversityDbContext>().UseSqlServer(connection).AddInterceptors(commands).Options))
     {
-        var result = await CourseEndpoints.CreateAsync(new(null,null,0), db, default);
+        var result = await CourseEndpoints.CreateAsync(new(null,null,0), db, null!, default);
         Check(((IStatusCodeHttpResult)result).StatusCode == 400 && commands.Reads == 0, "Invalid POST queried DB");
     }
     Pass("Null/empty/long/credit validation, combined errors, binding 400, missing 404, no invalid POST query");
@@ -379,7 +380,9 @@ try
     });
     await using (var db = new UniversityDbContext(new DbContextOptionsBuilder<UniversityDbContext>().UseSqlServer(connection).AddInterceptors(race).Options))
     {
-        var result = await CourseEndpoints.CreateAsync(new("D5_SAVE_RACE","Loser",2), db, default);
+        using var cache = new UniversityRegistration.Application.CatalogCache();
+        var result = await CourseEndpoints.CreateAsync(new("D5_SAVE_RACE","Loser",2), db, cache, default);
+        Check(cache.Generation == 0, "Save-stage unique failure invalidated cache");
         Check(((IStatusCodeHttpResult)result).StatusCode == 409 && race.SawDuplicate, "Save-stage classifier branch not exercised");
     }
     await using (var db = Db())

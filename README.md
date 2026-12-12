@@ -2931,7 +2931,7 @@ izinleri, health200→503→200, Docker healthy→unhealthy→healthy, kaynak/lo
 ayarları ve gerçek API SIGTERM0,7s doğrulandı. Devam eden istek/forced-stop
 ayrı test hostunda denendi; gerçek API DB transaction signal yarışı/OOM yok.
 
-### Gün 54–55 — Sınırlı katalog cache'i
+### Gün 54–56 — Sınırlı katalog cache'i
 
 `/courses/catalog` için doğrulanmış/normalize edilmiş arama boş ve credits yoksa,
 ilk 5 sayfa ve pageSize 10/20/50 cache'e uygundur (varsayılan 20). Diğer geçerli
@@ -2941,13 +2941,14 @@ yanıt sürümü, Search, Credits, Page, PageSize. Trim korunur; boş/null eşde
 yeni küçük harf/kültür dönüşümü yoktur. Kullanıcı kimliği veya ham URL kullanılmaz.
 
 Kataloğa özel, DI tarafından dispose edilen singleton MemoryCache bütçesi 100
-sonuç birimidir; her sonuç Size=1. Bu byte/MB sınırı değildir. Mevcut kabul alanı
+sonuç birimidir; her sonuç Size=1. Bu byte/MB sınırı değildir. Her nesilde kabul alanı
 en fazla 15 farklı anahtar ve sonuç başına en fazla 50 DTO üretir. Ortak
 IMemoryCache'e global SizeLimit uygulanmaz. Bütçeye kabul edilmeyen DB sonucu da
 istemciye doğru döner. Bellek baskısı/OOM koruması veya kesin LRU garantisi yoktur.
 
-Absolute TTL varsayılan 30 saniyedir; hit süreyi uzatmaz. Yazma otomatik
-invalidation yapmaz: TTL içinde eski isim/sayı görülebilir. Cache süreç başınadır;
+Absolute TTL varsayılan 30 saniyedir; hit süreyi uzatmaz. Gün 56 ile aynı API
+sürecinin başarılı Course POST/PUT commit'i nesli artırır. Dış DB yazmalarında
+TTL içinde eski isim/sayı görülebilir. Cache süreç başınadır;
 restart boşaltır, farklı instance'lar farklı anların verisini taşıyabilir.
 Eşzamanlı miss birden fazla yükleme yapabilir; stampede kilidi yoktur. Yetki,
 kontenjan ve kayıt uygunluğu cache kullanmaz. Hatalar cache'lenmez.
@@ -2966,3 +2967,23 @@ MemoryCache saatiyle yapılır. Üretimde sliding kullanılmaz. Hit/miss loglar�
 arama/kullanıcı verisi içermez; reader süresi ile HTTP süresi ayrı kavramlardır.
 [54. gün başlangıç deneyi](docs/day54-memory-cache.md),
 [55. gün politika ve gerçek sonuçlar](docs/day55-cache-policy.md).
+
+### Gün 56 — Commit sonrası katalog invalidation
+
+Course POST/PUT başarılı DB commit'inden sonra, HTTP başarı yanıtından önce
+süreçteki CatalogCache generation'ını artırır. Katalog anahtarı artık generation
++ yanıt sürümü + mevcut query alanlarını taşır. Okuma nesli lookup/DB öncesinde
+bir kez alır; geç biten eski yükleme yalnız eski nesil anahtarına yazılır.
+Validation/404/unique/rowversion/DB hata yolları nesli artırmaz. Yetki/CSRF ve
+mevcut yanıtlar korunur. Dış transaction içindeki doğrudan Course yazma çağrıları
+reddedilir; SaveChanges'i dış transaction commit'i gibi kabul etmez.
+
+```powershell
+pwsh -File scripts/verify-course-writes.ps1 -Mode cache-invalidation
+```
+
+Önceden başlamış istek eski sonuç dönebilir. DB commit'i ile yerel nesil artışı
+arasında küçük bir aralık vardır. Diğer API süreçleri, seed/SQL ve dış DB yazmaları
+otomatik bildirilmez; TTL global strong consistency sağlamaz. Eski nesiller
+30s TTL/100 sonuç birimi bütçesinde kalır, genel cache temizlenmez. Invalidation
+stampede kilidi değildir. [Deney ve sınırlar](docs/day56-cache-invalidation.md).

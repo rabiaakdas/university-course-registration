@@ -3043,3 +3043,30 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   Observer ve kimlik/rol/sahiplik/abuse kontrolleri geçti. API kapatıldı, sahip
   olunan satırlar temizlendi; full izole DB seed verisiyle bırakıldı. Başarısız
   kontrol yok; app/lab/kalıcı Compose verisi test hedefi yapılmadı.
+
+### Gün 56 — Katalog invalidation / eski yükleme yarışı
+
+- Başlangıç main ve temiz status; 54–55 cache temeli koddan doğrulandı.
+- CatalogCache singleton'ında Interlocked generation; anahtar ayrı nesil alanı
+  taşır. Okuma lookup/DB öncesi nesli sabitler; eski Set yeni nesle yazamaz.
+- Course POST/PUT başarılı kendi SaveChanges commit'inden sonra ve yanıttan önce
+  nesli artırır. Sonradan cancellation artışı atlatmaz. Dış transaction/enlisted/
+  ambient çağrı reddedilir; validation/404/unique/rowversion/DB hata artışı yok.
+- TTL30s, kabul/bütçe, immutable DTO, yetki/CSRF ve okuyucu SQL'i korundu.
+  Enrollment/readiness değişmedi. Eski nesiller yalnız TTL/kapasite kullanır.
+- Restore/build0 uyarı/0 hata. Önceki cache-policy/memory-cache kontrolleri geçti.
+  İlk runner bağlantısı yeni testi çağırmıyordu; düzeltildi, yeni hedef ayrı koşuldu.
+- Cache-invalidation exit0: gerçek LocalDB/HTTPS/Identity/CSRF ile POST15 anahtarı
+  yeniledi; PUT miss2/hit0 SQL. Hatalarda nesil/DB/cache korundu. EF kapanış kapısı
+  ReadCount21 ile eski materialize sonucu bekletti; B commit+invalidation, C yeni
+  sonuç; geç A eski anahtara yazdı, sonraki hit güncel kaldı. Sleep sıralaması yok.
+- Bilinen commit sonrası cancellation, dış transaction guard/rollback ve eski
+  nesil bütçesinde doğru DB sonucu doğrulandı. Model/snapshot uyumlu; migration yok.
+- README/day56/ADR0056: commit–invalidation aralığı, önceden başlamış eski yanıt,
+  dış DB/diğer süreç yazmaları, TTL/global tutarlılık ve concurrent miss sınırları.
+  Ağ kaybı/crash deneyi yapılmadı. Test kaynakları temizlendi; izole boş DB kaldı.
+  Sıradaki gün57.
+- Full regresyon bir kez çalıştırıldı, exit0. Gerçek save-stage unique hatasında
+  nesil artmaması da geçti; katalog/akademik/transaction/Observer/kimlik/erişim
+  sözleşmeleri korundu. API durduruldu, test satırları temizlendi; full izole DB
+  seed verisiyle bırakıldı. Başarısız davranış kontrolü yok.

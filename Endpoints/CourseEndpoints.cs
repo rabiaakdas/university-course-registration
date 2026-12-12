@@ -1,3 +1,5 @@
+using UniversityRegistration.Application;
+using System.Transactions;
 using UniversityRegistration.Accounts;
 using Microsoft.EntityFrameworkCore;
 using UniversityRegistration.Contracts;
@@ -27,8 +29,9 @@ public static class CourseEndpoints
         return course is null ? NotFound() : Results.Ok(course);
     }
 
-    public static async Task<IResult> CreateAsync(CreateCourseRequest request, UniversityDbContext db, CancellationToken ct)
+    public static async Task<IResult> CreateAsync(CreateCourseRequest request, UniversityDbContext db, CatalogCache cache, CancellationToken ct)
     {
+        RequireOwnCommit(db);
         var input = CourseInput.Validate(request.Code, request.Name, request.Credits);
         if (input.Errors.Count > 0) return Results.ValidationProblem(input.Errors);
         if (await db.Courses.AnyAsync(c => c.Code == input.Code, ct)) return CodeConflict();
@@ -37,13 +40,16 @@ public static class CourseEndpoints
         db.Courses.Add(course);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (CourseWriteErrors.IsDuplicateCode(ex)) { return CodeConflict(); }
+        // SaveChanges owns and completed the DB transaction. No cancellation check after commit.
+        cache.AdvanceGeneration();
         return Results.Created($"/courses/{course.Id}", new { course.Id, course.Code, course.Name, course.Credits });
     }
 
-    public static async Task<IResult> UpdateAsync(int id, UpdateCourseRequest request, UniversityDbContext db, CancellationToken ct)
+    public static async Task<IResult> UpdateAsync(int id, UpdateCourseRequest request, UniversityDbContext db, CatalogCache cache, CancellationToken ct)
     {
         var course = await db.Courses.SingleOrDefaultAsync(c => c.Id == id, ct);
         if (course is null) return NotFound();
+        RequireOwnCommit(db);
         var input = CourseInput.Validate(request.Code, request.Name, request.Credits);
         var version = new byte[8];
         if (request.RowVersion is null || request.RowVersion.Length != 12
@@ -66,7 +72,15 @@ public static class CourseEndpoints
                 extensions: new Dictionary<string, object?> { ["code"] = "course_version_conflict" });
         }
         catch (DbUpdateException ex) when (CourseWriteErrors.IsDuplicateCode(ex)) { return CodeConflict(); }
+        cache.AdvanceGeneration();
         return Results.Ok(new CourseDetailDto(course.Id, course.Code, course.Name, course.Credits, course.RowVersion));
+    }
+
+    private static void RequireOwnCommit(UniversityDbContext db)
+    {
+        if (db.Database.CurrentTransaction is not null || db.Database.GetEnlistedTransaction() is not null
+            || Transaction.Current is not null)
+            throw new InvalidOperationException("Course writes require an independently committed SaveChanges.");
     }
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, title: "Ders bulunamadı.");

@@ -16,7 +16,8 @@ public static class CourseCatalogEndpoint
         ct.ThrowIfCancellationRequested();
         if (!CatalogCachePolicy.Accepts(query))
             return Results.Ok(await reader.ReadAsync(query, ct));
-        var key = CatalogCacheKey.From(query);
+        // Pin before lookup/DB. A late load can populate only its original generation.
+        var key = CatalogCacheKey.From(query, cache.Generation);
         if (cache.TryGetValue(key, out var cached))
         {
             logger.LogInformation(new EventId(5401, "CatalogCacheHit"), "Catalog cache hit");
