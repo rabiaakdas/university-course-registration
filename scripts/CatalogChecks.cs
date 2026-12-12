@@ -125,7 +125,7 @@ static class CatalogChecks
         Check(capture.Commands[1].Parameters.Any(p=>p is int n && n==7),"Pagination parameter");
         Check(!db.ChangeTracker.Entries().Any(),"Catalog tracks no entity");
         capture.Commands.Clear();
-        await CourseCatalogEndpoint.GetAsync(reader,default,page:0);
+        await CourseCatalogEndpoint.GetAsync(reader,null!,null!,null!,default,page:0);
         Check(capture.Commands.Count==0,"Invalid catalog queried DB");
         Console.WriteLine("PASS: two real completed SQL commands; filtered COUNT and WHERE/ORDER BY/OFFSET FETCH/3-column page; parameters; no N+1");
     }

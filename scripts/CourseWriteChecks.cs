@@ -17,6 +17,7 @@ using UniversityRegistration.Models;
 
 var root = args[0];
 var mode = args.Length > 1 ? args[1] : "full";
+if(mode=="memory-cache-host"){await MemoryCacheChecks.Host();return;}
 var reverse = args.Length > 2 && bool.Parse(args[2]);
 var probe = args.Length > 3 && bool.Parse(args[3]);
 if (mode is "auth-abuse" or "unit" or "full")
@@ -122,12 +123,13 @@ catch (Exception ex)
     return;
 }
 Console.WriteLine("Test DB: " + database);
-if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations")
+if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache")
 {
     try
     {
         // Isolation owns a schema-free fresh DB; other labs retain their existing migration setup.
-        if (mode == "database-operations")
+        if (mode == "memory-cache"){await MemoryCacheChecks.Run(root,Db);}
+        else if (mode == "database-operations")
         { await DatabaseOperationsChecks.Run(root, connection); }
         else if (mode == "index-performance")
         { await IndexPerformanceChecks.Run(root, Db, probe); }

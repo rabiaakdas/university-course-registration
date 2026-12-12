@@ -2986,3 +2986,32 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   takımlar tekrarlanmadı. Bu full koşu browser/OIDC doğrulaması sayılmadı.
   Runner kendi satırlarını/dosyalarını temizledi, API süreçlerini kapattı;
   benzersiz LocalDB test DB'si mevcut runner politikasıyla seed ile bırakıldı.
+
+### Gün 54 — IMemoryCache / cache-aside
+
+- Başlangıç main/temiz status. Mevcut scoped CourseCatalogReader ve iki sıralı
+  SQL (COUNT + DTO sayfa) korundu. Yalnız normalize filtresiz page1/pageSize20
+  için HTTP girişinde cache-aside; validation önce. Diğer katalog sorguları,
+  keyset, /courses ve detay DB yolunda kaldı.
+- AddMemoryCache, tek isim alanlı anahtar ve30s absolute TTL. Dar Seconds
+  ayarı1..300 doğrulanıyor; test3s. Başarılı tamamlanmış readonly DTO saklanır;
+  cache'e scoped nesne/CT/hata girmez. Hit/miss event'leri kişisel veri içermez.
+- Restore/build0 uyarı/0 hata. Hedefli memory-cache exit0: gerçek LocalDB ve
+  ayrı Kestrel çocuk süreç; mevcut SQL interceptor ile cold2/hit0/expiration2/
+  restart2. Başka sayfa/boyut/filtre/keyset ve invalid400 cache'e karışmadı.
+  TTL içi eski veri/sonrası yeni veri; gerçek SQL hatası500 ve toparlanmada
+  yeniden miss; geçerli boş sonuç hit'i, immutable koleksiyon ve empty tracker
+  doğrulandı. Model/snapshot uyumlu; yeni migration yok.
+- Isınma sonrası HTTP+OBS miss139,6ms, hit11,0/1,4ms örnekleri; bunlar reader
+  süresi/performans garantisi değil. Eşzamanlı miss kilidi/çoklu instance
+  tutarlılığı/invalidation yok;30s eskime açıkça kabul edilir.
+- İlk test derlemesindeki metadata handler AD0001 uyarısı test eşleme biçimiyle
+  giderildi, analyzer bastırılmadı. İlk full cookie test hostunun eksik cache
+  DI kaydında durdu; iki kayıt eklenerek güvenlik/assertion azaltılmadan düzeltildi.
+- README/day54/ADR0054 kod konumları, tazelik ve ölçüm kapsamını açıklar.
+  Sıradaki gün55. App/lab test hedefi yapılmadı; cache test satırları ve çocuk
+  süreçler temizlendi. Boş izole test DB'leri runner davranışıyla bırakıldı.
+- Düzeltme sonrası full regresyon exit0: katalog, akademik işlemler/transaction/
+  Observer ve accounts/cookie/JWT/refresh/reset/roles/resource-access/auth-abuse
+  kontrolleri geçti. API durduruldu ve test satırları temizlendi; full runner'ın
+  izole DB'si seed verisiyle bırakıldı. Migration oluşturulmadı.

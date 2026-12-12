@@ -1,15 +1,34 @@
+using Microsoft.Extensions.Caching.Memory;
+using System.Diagnostics;
+using UniversityRegistration.Contracts;
 using UniversityRegistration.Application;
 
 namespace UniversityRegistration.Endpoints;
 
 public static class CourseCatalogEndpoint
 {
-    public static async Task<IResult> GetAsync(CourseCatalogReader reader, CancellationToken ct,
+    public static async Task<IResult> GetAsync(CourseCatalogReader reader, IMemoryCache cache, CatalogCachePolicy policy, ILogger<CourseCatalogReader> logger, CancellationToken ct,
         string? search = null, int? credits = null, int page = 1, int pageSize = 20)
     {
         var errors = CourseCatalogQuery.Validate(credits, page, pageSize);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
-        return Results.Ok(await reader.ReadAsync(new CourseCatalogQuery(search, credits, page, pageSize), ct));
+        var query = new CourseCatalogQuery(search, credits, page, pageSize);
+        ct.ThrowIfCancellationRequested();
+        if (query.Page != 1 || query.PageSize != 20 || !string.IsNullOrEmpty(query.Search) || query.Credits.HasValue)
+            return Results.Ok(await reader.ReadAsync(query, ct));
+        if (cache.TryGetValue<CourseCatalogResponse>(CatalogCachePolicy.Key, out var cached))
+        {
+            logger.LogInformation(new EventId(5401, "CatalogCacheHit"), "Catalog cache hit");
+            return Results.Ok(cached);
+        }
+        logger.LogInformation(new EventId(5402, "CatalogCacheMiss"), "Catalog cache miss");
+        var watch = Stopwatch.StartNew();
+        var result = await reader.ReadAsync(query, ct);
+        watch.Stop();
+        ct.ThrowIfCancellationRequested();
+        cache.Set(CatalogCachePolicy.Key, result, policy.Lifetime);
+        logger.LogInformation(new EventId(5403, "CatalogCacheLoaded"), "Catalog reader completed in {ElapsedMs} ms", watch.Elapsed.TotalMilliseconds);
+        return Results.Ok(result);
     }
     public static async Task<IResult> GetKeysetAsync(CourseCatalogReader reader,HttpRequest http,CancellationToken ct,
         string? search=null,int? credits=null,int? afterId=null,int pageSize=20)

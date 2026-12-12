@@ -2930,3 +2930,28 @@ Gün53 gerçek sonuç: restore/build ve ContainerRuntime/full exit0. UID/dosya
 izinleri, health200→503→200, Docker healthy→unhealthy→healthy, kaynak/log
 ayarları ve gerçek API SIGTERM0,7s doğrulandı. Devam eden istek/forced-stop
 ayrı test hostunda denendi; gerçek API DB transaction signal yarışı/OOM yok.
+
+### Gün 54 — Sınırlı katalog cache'i
+
+Yalnız `/courses/catalog` için normalize edilmiş arama boş, credits yok,
+page=1 ve pageSize=20 ise IMemoryCache kullanılır. Varsayılan istek ve açıkça
+aynı değerleri veren istek aynı tek sabit anahtarı kullanır. Doğrulama önce gelir;
+geçersiz istek, diğer sayfa/boyut/filtre, keyset, `/courses` ve detay DB yolundadır.
+
+Absolute TTL varsayılan30 saniyedir; hit süreyi uzatmaz. Başarılı yazmadan sonra
+cache silinmez: bu süre boyunca eski isim/sayı görülebilir. Kayıt uygunluğu,
+kontenjan ve yetki kararları cache kullanmaz. Cache süreç başınadır; restart
+boşaltır, birden fazla instance farklı anların verisini taşıyabilir. Eşzamanlı
+miss'ler birden fazla yükleme yapabilir; stampede kilidi/retry/invalidation yok.
+
+```powershell
+pwsh -File scripts/verify-course-writes.ps1 -Mode memory-cache
+pwsh -File scripts/verify-course-writes.ps1 -Mode full
+```
+
+Dar `CatalogCache:Seconds` ayarı yoksa30; verilirse1..300 arası tam sayı zorunlu.
+Hedefli test3 saniye kullanır; üretim varsayılanı değiştirmez. DB hatası boş
+başarıya dönüştürülmez/cache'lenmez. Salt okunur DTO koleksiyonu JSON sözleşmesini
+korur. Hit/miss logları yalnız event türü içerir; ham arama veya kullanıcı verisi
+yok. Reader süresi ile HTTP+test gözlem süresi ayrı ölçümlerdir.
+[Deney ve kod konumları](docs/day54-memory-cache.md).

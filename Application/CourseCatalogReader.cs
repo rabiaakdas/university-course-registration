@@ -17,7 +17,7 @@ public sealed class CourseCatalogReader(UniversityDbContext db)
         var items = await query.OrderBy(c => c.Id).Skip(request.Offset).Take(request.PageSize)
             .Select(c => new CourseListItemDto(c.Id, c.Code, c.Name)).ToListAsync(ct);
         // Pure scalar projection does not materialize or track entities.
-        return new(items, request.Page, request.PageSize, totalCount);
+        return new(items.AsReadOnly(), request.Page, request.PageSize, totalCount);
     }
     IQueryable<Course> Filter(CourseCatalogQuery request)
     {

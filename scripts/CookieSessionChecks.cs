@@ -103,6 +103,8 @@ internal static class CookieSessionChecks
             if (oidcChecks is not null) { oidcChecks.Configure(b, certificate); b.Logging.AddFilter("Microsoft.AspNetCore.Authentication.OpenIdConnect", LogLevel.None); b.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning); }
             AuthAbuseTestSettings.Configure(b, abuse || web, browser: web);
             if (abuse) AuthAbuseChecks.Configure(b, abuseObservation);
+            b.Services.AddMemoryCache();
+            b.Services.AddSingleton(UniversityRegistration.Application.CatalogCachePolicy.FromConfiguration(b.Configuration));
             b.Services.AddScoped<UniversityRegistration.Application.CourseCatalogReader>();
             if (jwt) b.Services.AddSingleton<IAccountConfirmationSender>(sp => { resetSender.Inner = new LocalAccountConfirmationSender(sp.GetRequiredService<LocalConfirmationSettings>()); return resetSender; });
             b.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = false);

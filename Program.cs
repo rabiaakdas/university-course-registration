@@ -45,6 +45,8 @@ if (builder.Configuration.GetValue<bool>("Oidc:Enabled") || builder.Configuratio
     builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Services.AddScoped<EnrollmentOperations>();
 builder.Services.AddScoped<IdempotentEnrollmentCreation>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(CatalogCachePolicy.FromConfiguration(builder.Configuration));
 builder.Services.AddScoped<CourseCatalogReader>();
 builder.Services.AddScoped<IEnrollmentApprovedObserver, ApprovalLogObserver>();
 builder.Services.AddScoped<EnrollmentApprovedPublisher>();
