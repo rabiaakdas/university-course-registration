@@ -47,7 +47,9 @@ static class DistributedCacheChecks
             while(await Console.In.ReadLineAsync() is { } command)
             {
                 if(command=="STOP")break;
-                if(command=="OBS")Console.WriteLine($"IPC OBS {observation.Sql} {observation.Hits} {observation.Misses}");
+                if(command=="OBS")Console.WriteLine($"IPC OBS {observation.Sql} {observation.Hits} {observation.Misses} {observation.DetailHits} {observation.NegativeHits} {observation.DetailMisses}");
+                else if(command=="GEN")Console.WriteLine("IPC GEN "+await app.Services.GetRequiredService<CatalogCache>().GetGenerationAsync(default));
+                else if(command=="ARMDETAIL"){gate.ArmDetail();Console.WriteLine("IPC ARMED");}
                 else if(command=="ARM"){gate.Arm();Console.WriteLine("IPC ARMED");}
                 else if(command=="REACHED"){var count=await gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(15));Console.WriteLine($"IPC REACHED {count}");}
                 else if(command=="RELEASE"){gate.Release.TrySetResult();Console.WriteLine("IPC RELEASED");}
@@ -55,16 +57,17 @@ static class DistributedCacheChecks
         }
         finally{gate.Release.TrySetResult();await app.StopAsync();}
     }
-    sealed class Instance : IAsyncDisposable
+    internal sealed class Instance : IAsyncDisposable
     {
-        readonly string root,sql,redis,prefix;
+        readonly string root,sql,redis,prefix,backend;
+        readonly int? negativeSeconds;
         readonly Channel<string> messages=Channel.CreateUnbounded<string>();
         Process? process;
         public CatalogTestIdentity Identity {get;}
         public HttpClient Client=>Identity.Client;
-        public Instance(string root,Func<UniversityDbContext> factory,string sql,string redis,string prefix)
+        public Instance(string root,Func<UniversityDbContext> factory,string sql,string redis,string prefix,string backend="Redis",int? negativeSeconds=null)
         {
-            this.root=root;this.sql=sql;this.redis=redis;this.prefix=prefix;
+            this.root=root;this.sql=sql;this.redis=redis;this.prefix=prefix;this.backend=backend;this.negativeSeconds=negativeSeconds;
             var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();var port=((IPEndPoint)listener.LocalEndpoint).Port;listener.Stop();
             Identity=new(root,port,factory);
         }
@@ -75,8 +78,9 @@ static class DistributedCacheChecks
             Identity.Configure(info);
             info.Environment["ConnectionStrings__UniversityDatabase"]=sql;
             info.Environment["ConnectionStrings__CatalogRedis"]=redis;
-            info.Environment["CatalogCache__Backend"]="Redis";info.Environment["CatalogCache__Prefix"]=prefix;
+            info.Environment["CatalogCache__Backend"]=backend;info.Environment["CatalogCache__Prefix"]=prefix;
             info.Environment["CatalogCache__Seconds"]="30";
+            if(negativeSeconds.HasValue)info.Environment["CourseDetailCache__NegativeSeconds"]=negativeSeconds.Value.ToString();
             info.Environment["ASPNETCORE_ENVIRONMENT"]="Development";
             info.Environment["ASPNETCORE_URLS"]=Client.BaseAddress!.ToString();
             process=Process.Start(info)!;
@@ -136,7 +140,7 @@ static class DistributedCacheChecks
             var expected=rows.OrderBy(x=>x.Id).Skip((page-1)*size).Take(size).ToArray();var actual=json["items"]!.AsArray();Check(actual.Count==expected.Length,"item count");
             for(int i=0;i<expected.Length;i++)Check(actual[i]!["id"]!.GetValue<int>()==expected[i].Id&&actual[i]!["code"]!.GetValue<string>()==expected[i].Code&&actual[i]!["name"]!.GetValue<string>()==(i==0&&oldName is not null?oldName:expected[i].Name),"independent Turkish fixture/order");
         }
-        async Task<string> Version(){using var r=await b.Client.GetAsync($"/courses/{rows[0].Id}");r.EnsureSuccessStatusCode();return JsonNode.Parse(await r.Content.ReadAsStringAsync())!["rowVersion"]!.GetValue<string>();}
+        async Task<string> Version(){ownedKeys.Add(store.DetailKey(new(await Generation(),rows[0].Id)));using var r=await b.Client.GetAsync($"/courses/{rows[0].Id}");r.EnsureSuccessStatusCode();return JsonNode.Parse(await r.Content.ReadAsStringAsync())!["rowVersion"]!.GetValue<string>();}
         async Task Put(string name,int status,string? version=null)
         {
             var before=await Generation();using var r=await b.Client.PutAsJsonAsync($"/courses/{rows[0].Id}",new{code=rows[0].Code,name,credits=2,rowVersion=version??await Version()});

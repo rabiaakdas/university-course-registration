@@ -3028,3 +3028,30 @@ kurulumu ayrıca gerekir. Redis'e dış erişim açılmadı.
 Bu oturumda restore/build, MemoryCache commit/yarış ve full kontrolleri geçti;
 Docker daemon engeli nedeniyle gerçek Redis/iki API deneyi **çalıştırılamadı**.
 [57. gün kapsam ve sonuçları](docs/day57-distributed-cache.md).
+
+### Gün 58 — Public ders detayında pozitif/negatif cache
+
+`GET /courses/{id:int}` artık aynı cache backend'ini/ortak nesli kullanır.
+Başarılı200 DTO'su (rowVersion dahil)30s; hatasız DB sorgusunun bulunamadı sonucu5s
+absolute TTL ile saklanır. Negatif hit önceki404 Problem Details sözleşmesini
+korur. Id<=0 aynı404'ü cache/SQL olmadan döndürür; int olmayan route404 kalır.
+Liste/keyset/yazma yanıtları değişmez. Öğrenci, danışman ve hesap sonuçları cache'e
+alınmadı. Süre ayarları: `CourseDetailCache:PositiveSeconds`1..300 (varsayılan30),
+`NegativeSeconds`1..30 (varsayılan5); sliding yok.
+
+```powershell
+# Linux Docker + LocalDB: benzersiz Redis, izole DB, iki ayrı HTTPS API test süreci
+pwsh -File scripts/verify-distributed-cache.ps1 -Mode negative-cache
+# Redis yokken aynı detay/SQL/HTTP davranışlarının Memory alternatifi:
+pwsh -File scripts/verify-course-writes.ps1 -Mode negative-cache-memory
+# course-version ve resource-access dahil mevcut full
+pwsh -File scripts/verify-course-writes.ps1 -Mode full
+```
+
+Anahtar `prefix:course-detail:payload:v1:generation:id`; katalog payload'ıyla
+çakışmaz. Başarılı ders yazması ortak nesli değiştirir. Geç başlamış eski Set yalnız
+kendi eski nesline yazar. Dış DB yazmaları TTL boyunca eski sonuç/sürüm bırakabilir;
+eski sürümle PUT409 verir, sunucu sürümü kendiliğinden yenilemez. Aynı bilinmeyen
+kimliğin tekrarı SQL'i azaltır, farklı kimlik akışı ayrı miss üretir. TTL kesin
+anahtar sayısı sınırı değildir; Redis'in mevcut bellek/eviction sınırı korunur.
+[58. gün gerçek sonuçlar ve sınırlar](docs/day58-negative-cache.md).

@@ -21,7 +21,7 @@ static class CacheInvalidationChecks
     static void Check(bool value,string message){if(!value)throw new BehaviorFailure("Cache invalidation: "+message);}
     internal sealed class Observation : DbCommandInterceptor, ILoggerProvider, ILogger
     {
-        public int Sql,Hits,Misses;
+        public int Sql,Hits,Misses,DetailHits,NegativeHits,DetailMisses;
         public override ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,CommandExecutedEventData data,DbDataReader result,CancellationToken ct=default)
         {if(command.CommandText.StartsWith("SELECT") && command.CommandText.Contains("[Courses]"))Interlocked.Increment(ref Sql);return ValueTask.FromResult(result);}
         public ILogger CreateLogger(string category)=>this;
@@ -29,19 +29,21 @@ static class CacheInvalidationChecks
         public IDisposable? BeginScope<TState>(TState state) where TState:notnull=>null;
         public void Dispose(){}
         public void Log<TState>(LogLevel level,EventId id,TState state,Exception? error,Func<TState,Exception?,string> formatter)
-        {if(id.Id==5401)Interlocked.Increment(ref Hits);if(id.Id==5402)Interlocked.Increment(ref Misses);}
+        {if(id.Id==5401)Interlocked.Increment(ref Hits);if(id.Id==5402)Interlocked.Increment(ref Misses);if(id.Id==5801)Interlocked.Increment(ref DetailHits);if(id.Id==5802)Interlocked.Increment(ref NegativeHits);if(id.Id==5803)Interlocked.Increment(ref DetailMisses);}
     }
     // EF closes this reader only after ToListAsync has enumerated/materialized every DTO.
     // Pause disposal, before ReadAsync returns and the production endpoint calls cache.Set.
     internal sealed class MaterializedGate : DbCommandInterceptor
     {
         int armed;
+        bool detail;
         public readonly TaskCompletionSource<int> Reached=new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Release=new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Arm()=>Interlocked.Exchange(ref armed,1);
+        public void ArmDetail(){detail=true;Arm();}
         public override async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command,DataReaderClosingEventData data,InterceptionResult result)
         {
-            if(command.CommandText.Contains("[Courses]") && command.CommandText.Contains("OFFSET") && Interlocked.Exchange(ref armed,0)==1)
+            if(command.CommandText.Contains("[Courses]") && (detail ? !command.CommandText.Contains("OFFSET") : command.CommandText.Contains("OFFSET")) && Interlocked.Exchange(ref armed,0)==1)
             {Reached.TrySetResult(data.ReadCount);await Release.Task.WaitAsync(TimeSpan.FromSeconds(20));}
             return result;
         }

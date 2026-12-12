@@ -124,12 +124,13 @@ catch (Exception ex)
     return;
 }
 Console.WriteLine("Test DB: " + database);
-if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache" or "cache-policy" or "cache-invalidation" or "distributed-cache")
+if (mode is "concurrency-lab" or "seat-capacity" or "isolation-lab" or "locking-lab" or "index-performance" or "database-operations" or "memory-cache" or "cache-policy" or "cache-invalidation" or "distributed-cache" or "negative-cache" or "negative-cache-memory")
 {
     try
     {
         // Isolation owns a schema-free fresh DB; other labs retain their existing migration setup.
-        if (mode == "distributed-cache"){await DistributedCacheChecks.Run(root,Db);}
+        if (mode is "negative-cache" or "negative-cache-memory"){await NegativeCacheChecks.Run(root,Db,mode=="negative-cache");}
+        else if (mode == "distributed-cache"){await DistributedCacheChecks.Run(root,Db);}
         else if (mode == "cache-invalidation"){await CacheInvalidationChecks.Run(root,Db);}
         else if (mode is "memory-cache" or "cache-policy"){CachePolicyChecks.Run();await MemoryCacheChecks.Run(root,Db);}
         else if (mode == "database-operations")

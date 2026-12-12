@@ -1,3 +1,4 @@
+param([ValidateSet("distributed-cache","negative-cache")][string]$Mode="distributed-cache")
 # Owns a disposable Redis only. SQL fixture is the runner's unique LocalDB, never app/lab.
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
@@ -27,7 +28,7 @@ try {
         $ready=(Docker -Arguments @('exec',$name,'redis-cli','PING')).Trim() -eq 'PONG'
         if(-not $ready){if([DateTime]::UtcNow -ge $deadline){throw 'Redis readiness timeout.'};Start-Sleep -Milliseconds 100}
     } while(-not $ready)
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'verify-course-writes.ps1') -Mode distributed-cache
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'verify-course-writes.ps1') -Mode $Mode
     $exitCode=$LASTEXITCODE
 } catch { [Console]::Error.WriteLine('FAIL distributed-cache: '+$_.Exception.Message);$exitCode=2 }
 finally {

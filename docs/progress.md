@@ -3098,3 +3098,27 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
 - Bu oturumun üç kayıtlı LocalDB test DB'si, aktif bağlantı olmadığı kontrol edilerek
   kaldırıldı; başka DB'ye dokunulmadı. Test API süreçleri/sertifikaları kapatıldı;
   Redis container oluşturulamadı. Bekleyen eski doğrulama süreci de sonlandırıldı.
+
+## Gün 58 — Public ders detayında negatif cache
+
+- 57. gün kodu mevcut; Redis testinin önceden de doğrulanmadığı progress'ten görüldü.
+  Docker Linux daemon hâlâ yok. Eski gün yeniden uygulanmadı.
+- Aynı CatalogCache backend/generation üzerinden course-detail:v1 namespace,
+  Version/Id/Found/Course payload,30s pozitif/5s negatif absolute TTL; rowversion
+  immutable Base64 ve response başına byte[] kopyası. Required/sürüm/kimlik/veri
+  tutarlılığı kontrolü; başarılı DB not-found dışında negatif kayıt yok.
+- GET<=0 önceki404 ile DB/cache atlar; diğer HTTP/list/keyset/PUT sözleşmeleri,
+  yetki/CSRF ve kişisel no-store yolları korunur. Yeni paket/migration yok.
+- Restore/build ve model/snapshot kontrolü geçti. negative-cache-memory exit0:
+  gerçekHTTPS/LocalDB miss1SQL, positive/negative hit0SQL, kısaTTL sonrası miss,
+  farklıId/invalidId, DB500 recovery, create→invalidation, eski negatif reader
+  yarışı ve stale cached rowversion409 doğrulandı. Test DB/süreç/kimlik temizlendi.
+- Redis negative-cache ön koşulda exit2; gerçek shared hit, Redis TTL/corruption,
+  B→A invalidation çalıştırılmadı. Mevcut iki-process fixture/gate/observer yeniden
+  kullanıldı; bu deneyler hazır ama otomatik geçti denmiyor.
+- README/day58/ADR0058: penetration, kişisel anahtarın yetki olmaması, alternatif
+  rate limiter/Bloom maliyeti, TTL/eviction ve SQL–Redis sınırları. Sıradaki gün59.
+- Full regresyon bir kez exit0; course-version gerçekHTTPS/rowversion409 ve
+  resource-access/IDOR/401-403-404/CSRF dahil geçti. Ayrıca ayrı tekrar yapılmadı.
+  Full'ün seed ile bıraktığı bu koşuya ait DB, aktif bağlantı yokluğu kontrolünden
+  sonra kaldırıldı; hedefli test kendi DB'sini sildiği doğrulandı. App/lab'a dokunulmadı.

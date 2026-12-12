@@ -9,10 +9,19 @@ public sealed class CatalogCache : IDisposable
     readonly MemoryCache? entries;
     readonly RedisCatalogCache? redis;
     long generation;
+    readonly CourseDetailCachePolicy detailPolicy;
     public long Generation => Interlocked.Read(ref generation);
     public void AdvanceGeneration() => Interlocked.Increment(ref generation);
-    public CatalogCache(int capacity = 100) => entries = new(new MemoryCacheOptions { SizeLimit = capacity });
-    public CatalogCache(RedisCatalogCache redis) => this.redis = redis;
+    public CatalogCache(int capacity = 100, CourseDetailCachePolicy? detailPolicy = null)
+    {
+        entries = new(new MemoryCacheOptions { SizeLimit = capacity });
+        this.detailPolicy = detailPolicy ?? CourseDetailCachePolicy.Default;
+    }
+    public CatalogCache(RedisCatalogCache redis, CourseDetailCachePolicy? detailPolicy = null)
+    {
+        this.redis = redis;
+        this.detailPolicy = detailPolicy ?? CourseDetailCachePolicy.Default;
+    }
     public bool TryGetValue(CatalogCacheKey key, out CourseCatalogResponse? result) => entries!.TryGetValue(key, out result);
     public void Set(CatalogCacheKey key, CourseCatalogResponse result, TimeSpan lifetime) =>
         entries!.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = lifetime });
@@ -27,6 +36,20 @@ public sealed class CatalogCache : IDisposable
     {
         if (redis is not null) return redis.SetAsync(key, result, lifetime, ct);
         Set(key, result, lifetime);
+        return Task.CompletedTask;
+    }
+    public async Task<CourseDetailCachePayload?> GetDetailAsync(CourseDetailCacheKey key, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (redis is not null) return await redis.GetDetailAsync(key, ct);
+        return entries!.TryGetValue(key, out CourseDetailCachePayload? value) ? value : null;
+    }
+    public Task SetDetailAsync(CourseDetailCacheKey key, CourseDetailCachePayload value, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var lifetime = value.Found ? detailPolicy.Positive : detailPolicy.Negative;
+        if (redis is not null) return redis.SetDetailAsync(key, value, lifetime, ct);
+        entries!.Set(key, value, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = lifetime });
         return Task.CompletedTask;
     }
     // Deliberately not cancellable by the HTTP request after a known SQL commit.

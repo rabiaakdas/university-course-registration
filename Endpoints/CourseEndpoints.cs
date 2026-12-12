@@ -22,13 +22,26 @@ public static class CourseEndpoints
         app.MapPut("/courses/{id:int}", UpdateAsync).RequireAuthorization(UniversityRoles.ManageCatalog).AddEndpointFilter<CatalogAntiforgeryFilter>();
     }
 
-    public static async Task<IResult> GetAsync(int id, UniversityDbContext db, CancellationToken ct)
+    public static async Task<IResult> GetAsync(int id, UniversityDbContext db, CatalogCache cache,
+        ILogger<CatalogCache> logger, CancellationToken ct)
     {
+        // Preserve the prior not-found response for nonpositive IDs, without cache/SQL work.
+        if (id <= 0) return NotFound();
+        ct.ThrowIfCancellationRequested();
+        var key = new CourseDetailCacheKey(await cache.GetGenerationAsync(ct), id);
+        var cached = await cache.GetDetailAsync(key, ct);
+        if (cached is not null)
+        {
+            logger.LogInformation(new EventId(cached.Found ? 5801 : 5802), "Course detail cache {Outcome}", cached.Found ? "positive hit" : "negative hit");
+            return cached.Found ? Results.Ok(cached.ToDto()) : NotFound();
+        }
+        logger.LogInformation(new EventId(5803, "CourseDetailCacheMiss"), "Course detail cache miss");
         var course = await db.Courses.Where(c => c.Id == id)
             .Select(c => new CourseDetailDto(c.Id, c.Code, c.Name, c.Credits, c.RowVersion)).SingleOrDefaultAsync(ct);
+        // Only a successful, completed lookup may publish a negative entry; pin the original generation.
+        await cache.SetDetailAsync(key, CourseDetailCachePayload.From(id, course), ct);
         return course is null ? NotFound() : Results.Ok(course);
     }
-
     public static async Task<IResult> CreateAsync(CreateCourseRequest request, UniversityDbContext db, CatalogCache cache, CancellationToken ct)
     {
         RequireOwnCommit(db);

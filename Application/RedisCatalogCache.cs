@@ -91,6 +91,20 @@ public sealed class RedisCatalogCache : IDisposable
             Items = result.Items.Select(i => new Item { Id = i.Id, Code = i.Code, Name = i.Name }).ToArray()
         }), new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = lifetime }, ct);
 
+    public string DetailKey(CourseDetailCacheKey key) =>
+        $"{prefix}:course-detail:payload:v1:{key.Generation}:{key.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+    public async Task<CourseDetailCachePayload?> GetDetailAsync(CourseDetailCacheKey key, CancellationToken ct)
+    {
+        var bytes = await payloads.GetAsync(DetailKey(key), ct);
+        if (bytes is null) return null;
+        var value = CourseDetailCachePayload.Decode(bytes, key.Id);
+        if (value is null) logger.LogWarning(new EventId(5804, "CourseDetailPayloadRejected"), "Course detail payload rejected; reloading from DB");
+        return value;
+    }
+    public Task SetDetailAsync(CourseDetailCacheKey key, CourseDetailCachePayload value, TimeSpan lifetime, CancellationToken ct) =>
+        payloads.SetAsync(DetailKey(key), JsonSerializer.SerializeToUtf8Bytes(value),
+            new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = lifetime }, ct);
+
     public async Task<bool> InvalidateAfterCommitAsync()
     {
         try
