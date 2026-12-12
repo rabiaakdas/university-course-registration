@@ -1,4 +1,4 @@
-﻿# Üniversite Ders Kayıt ve Kontenjan Yönetim Sistemi
+# Üniversite Ders Kayıt ve Kontenjan Yönetim Sistemi
 
 106 öğrenme birimlik programın ilk otuz bir gün uygulaması: HTTP istek akışını görmek,
 ders/dönem/açılış ayrımını temsil etmek ve ayrı SQL laboratuvarında ilişkisel
@@ -2931,27 +2931,38 @@ izinleri, health200→503→200, Docker healthy→unhealthy→healthy, kaynak/lo
 ayarları ve gerçek API SIGTERM0,7s doğrulandı. Devam eden istek/forced-stop
 ayrı test hostunda denendi; gerçek API DB transaction signal yarışı/OOM yok.
 
-### Gün 54 — Sınırlı katalog cache'i
+### Gün 54–55 — Sınırlı katalog cache'i
 
-Yalnız `/courses/catalog` için normalize edilmiş arama boş, credits yok,
-page=1 ve pageSize=20 ise IMemoryCache kullanılır. Varsayılan istek ve açıkça
-aynı değerleri veren istek aynı tek sabit anahtarı kullanır. Doğrulama önce gelir;
-geçersiz istek, diğer sayfa/boyut/filtre, keyset, `/courses` ve detay DB yolundadır.
+`/courses/catalog` için doğrulanmış/normalize edilmiş arama boş ve credits yoksa,
+ilk 5 sayfa ve pageSize 10/20/50 cache'e uygundur (varsayılan 20). Diğer geçerli
+boyut/sayfa ve filtreler DB yolundadır; keyset, `/courses` ve detay değişmedi.
+Geçersiz girdi cache/DB işinden önce reddedilir. Anahtar bir record'dur:
+yanıt sürümü, Search, Credits, Page, PageSize. Trim korunur; boş/null eşdeğer,
+yeni küçük harf/kültür dönüşümü yoktur. Kullanıcı kimliği veya ham URL kullanılmaz.
 
-Absolute TTL varsayılan30 saniyedir; hit süreyi uzatmaz. Başarılı yazmadan sonra
-cache silinmez: bu süre boyunca eski isim/sayı görülebilir. Kayıt uygunluğu,
-kontenjan ve yetki kararları cache kullanmaz. Cache süreç başınadır; restart
-boşaltır, birden fazla instance farklı anların verisini taşıyabilir. Eşzamanlı
-miss'ler birden fazla yükleme yapabilir; stampede kilidi/retry/invalidation yok.
+Kataloğa özel, DI tarafından dispose edilen singleton MemoryCache bütçesi 100
+sonuç birimidir; her sonuç Size=1. Bu byte/MB sınırı değildir. Mevcut kabul alanı
+en fazla 15 farklı anahtar ve sonuç başına en fazla 50 DTO üretir. Ortak
+IMemoryCache'e global SizeLimit uygulanmaz. Bütçeye kabul edilmeyen DB sonucu da
+istemciye doğru döner. Bellek baskısı/OOM koruması veya kesin LRU garantisi yoktur.
+
+Absolute TTL varsayılan 30 saniyedir; hit süreyi uzatmaz. Yazma otomatik
+invalidation yapmaz: TTL içinde eski isim/sayı görülebilir. Cache süreç başınadır;
+restart boşaltır, farklı instance'lar farklı anların verisini taşıyabilir.
+Eşzamanlı miss birden fazla yükleme yapabilir; stampede kilidi yoktur. Yetki,
+kontenjan ve kayıt uygunluğu cache kullanmaz. Hatalar cache'lenmez.
 
 ```powershell
-pwsh -File scripts/verify-course-writes.ps1 -Mode memory-cache
+dotnet restore
+dotnet build --no-restore
+pwsh -File scripts/verify-course-writes.ps1 -Mode cache-policy
 pwsh -File scripts/verify-course-writes.ps1 -Mode full
 ```
 
-Dar `CatalogCache:Seconds` ayarı yoksa30; verilirse1..300 arası tam sayı zorunlu.
-Hedefli test3 saniye kullanır; üretim varsayılanı değiştirmez. DB hatası boş
-başarıya dönüştürülmez/cache'lenmez. Salt okunur DTO koleksiyonu JSON sözleşmesini
-korur. Hit/miss logları yalnız event türü içerir; ham arama veya kullanıcı verisi
-yok. Reader süresi ile HTTP+test gözlem süresi ayrı ölçümlerdir.
-[Deney ve kod konumları](docs/day54-memory-cache.md).
+`memory-cache` modu aynı genişletilmiş kontrolleri yeniden kullanır.
+Dar `CatalogCache:Seconds` ayarı yoksa 30; verilirse 1..300 tam sayı zorunlu.
+HTTP test TTL'si 3 saniye; expiration karşılaştırması üretim dışında kontrollü
+MemoryCache saatiyle yapılır. Üretimde sliding kullanılmaz. Hit/miss logları
+arama/kullanıcı verisi içermez; reader süresi ile HTTP süresi ayrı kavramlardır.
+[54. gün başlangıç deneyi](docs/day54-memory-cache.md),
+[55. gün politika ve gerçek sonuçlar](docs/day55-cache-policy.md).

@@ -46,6 +46,7 @@ if (builder.Configuration.GetValue<bool>("Oidc:Enabled") || builder.Configuratio
 builder.Services.AddScoped<EnrollmentOperations>();
 builder.Services.AddScoped<IdempotentEnrollmentCreation>();
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(_ => new CatalogCache());
 builder.Services.AddSingleton(CatalogCachePolicy.FromConfiguration(builder.Configuration));
 builder.Services.AddScoped<CourseCatalogReader>();
 builder.Services.AddScoped<IEnrollmentApprovedObserver, ApprovalLogObserver>();

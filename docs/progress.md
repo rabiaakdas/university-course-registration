@@ -3015,3 +3015,31 @@ Gerçek hash/push sonucu son raporda; kendi hash'i için ek commit üretilmez.
   Observer ve accounts/cookie/JWT/refresh/reset/roles/resource-access/auth-abuse
   kontrolleri geçti. API durduruldu ve test satırları temizlendi; full runner'ın
   izole DB'si seed verisiyle bırakıldı. Migration oluşturulmadı.
+
+### Gün 55 — Cache anahtarı, expiration ve kapasite
+
+- Başlangıç main/temiz status; 54. gün cache/reader/query ve testleri koddan
+  doğrulandı. Eski dersler yeniden uygulanmadı.
+- CatalogCacheKey: sürüm/Search/Credits/Page/PageSize değer eşitliği; mevcut
+  Trim ve boş/null anlamı korundu. Yeni case/culture dönüşümü yok.
+- Yalnız filtresiz ilk 5 sayfa, geçerli 10/20/50 boyutları kabul edilir.
+  Filtreler/diğer sayfa-boyut/keyset DB yolunda; validation önce kalır.
+- DI'nin dispose ettiği ayrı singleton CatalogCache, 100 sonuç birimi ve Size=1;
+  ortak IMemoryCache global sınırlandırılmadı. Scoped reader/context taşınmadı.
+  30s absolute TTL korundu; kapasiteye alınmayan sonuç da doğru döner.
+- Restore/build 0 uyarı/0 hata; cache-policy exit0. Gerçek izole LocalDB/HTTP:
+  farklı uygun sayfalarda miss2 SQL/hit0; arama ve kapsam dışı2 SQL; invalid400
+  sıfır SQL/hit/miss. Sıfır test bütçesiyle iki doğru200/iki miss/2+2 SQL.
+- Gerçek MemoryCache Clock ile bir kez Set edilen absolute/sliding/birleşik
+  sürelerin uzama/boşta bitme/üst sınırları doğrulandı. Bir birimlik cache sınırı,
+  typed key/Türkçe/ayraç/eşdeğer boş girdi kontrolleri geçti.
+- 54. gün hata cache'lememe, stale/expiration/restart, boş sonuç ve immutable
+  DTO kontrolleri yeniden kullanılarak geçti. Model/snapshot uyumlu; migration yok.
+- Byte/MB bütçesi, OOM, kesin LRU, anlık invalidation, eşzamanlı miss ve dağıtık
+  tutarlılık garantisi verilmez. Mevcut kabul alanı en fazla15 anahtardır.
+- README/day55/ADR0055 güncellendi. Sıradaki gün56. Hedefli test satırları ve
+  çocuk süreçleri temizlendi; boş izole DB runner politikasıyla bırakıldı.
+- Full regresyon bir kez çalıştırıldı, exit0: katalog/akademik/transaction/
+  Observer ve kimlik/rol/sahiplik/abuse kontrolleri geçti. API kapatıldı, sahip
+  olunan satırlar temizlendi; full izole DB seed verisiyle bırakıldı. Başarısız
+  kontrol yok; app/lab/kalıcı Compose verisi test hedefi yapılmadı.

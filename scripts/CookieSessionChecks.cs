@@ -104,6 +104,7 @@ internal static class CookieSessionChecks
             AuthAbuseTestSettings.Configure(b, abuse || web, browser: web);
             if (abuse) AuthAbuseChecks.Configure(b, abuseObservation);
             b.Services.AddMemoryCache();
+            b.Services.AddSingleton(_ => new UniversityRegistration.Application.CatalogCache());
             b.Services.AddSingleton(UniversityRegistration.Application.CatalogCachePolicy.FromConfiguration(b.Configuration));
             b.Services.AddScoped<UniversityRegistration.Application.CourseCatalogReader>();
             if (jwt) b.Services.AddSingleton<IAccountConfirmationSender>(sp => { resetSender.Inner = new LocalAccountConfirmationSender(sp.GetRequiredService<LocalConfirmationSettings>()); return resetSender; });

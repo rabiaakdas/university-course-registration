@@ -38,6 +38,7 @@ static class MemoryCacheChecks
         b.Services.AddDbContext<UniversityDbContext>(o=>o.UseSqlServer(b.Configuration.GetConnectionString("UniversityDatabase")).AddInterceptors(capture,sql));
         b.Services.AddScoped<CourseCatalogReader>();
         b.Services.AddMemoryCache();
+        b.Services.AddSingleton(_ => new CatalogCache(b.Configuration.GetValue<int?>("CacheTestCapacity") ?? 100));
         b.Services.AddSingleton(CatalogCachePolicy.FromConfiguration(b.Configuration));
         b.Services.AddHealthChecks().AddCheck<DatabaseReadiness>("database");
         var app=b.Build();
@@ -83,13 +84,14 @@ static class MemoryCacheChecks
             client?.Dispose(); client=null;
             if(host is not null){if(!host.HasExited){host.Kill(true);await host.WaitForExitAsync();}host.Dispose();host=null;}
         }
-        async Task Start()
+        async Task Start(int capacity=100)
         {
             await Stop(); observations=Channel.CreateUnbounded<int[]>();previous=[0,0,0,0];
             var listener=new TcpListener(IPAddress.Loopback,0); listener.Start();var port=((IPEndPoint)listener.LocalEndpoint).Port;listener.Stop();
             var info=new ProcessStartInfo("dotnet"){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             info.ArgumentList.Add(typeof(MemoryCacheChecks).Assembly.Location);info.ArgumentList.Add(root);info.ArgumentList.Add("memory-cache-host");
             info.Environment["ConnectionStrings__UniversityDatabase"]=connection;
+            info.Environment["CacheTestCapacity"]=capacity.ToString();
             info.Environment["CatalogCache__Seconds"]="3";info.Environment["ASPNETCORE_URLS"]=$"http://127.0.0.1:{port}";
             info.Environment["ASPNETCORE_ENVIRONMENT"]="Production";
             host=Process.Start(info)!;
@@ -143,12 +145,24 @@ static class MemoryCacheChecks
             var uncached=await Get("/courses",200,1,0,0);Check(uncached![0]!["name"]!.GetValue<string>()=="Changed after fill","other route fresh");
             await Get("/courses/catalog?page=0",400,0,0,0);
             await Get("/courses/catalog?pageSize=abc",400,0,0,0);
-            Expected(await Get("/courses/catalog?page=2",200,2,0,0),courses.Skip(20),2,20,25);
+            Expected(await Get("/courses/catalog?page=2",200,2,0,1),courses.Skip(20),2,20,25);
             Expected(await Get("/courses/catalog?credits=2",200,2,0,0),courses.Where(c=>c.Credits==2).Take(20).Select(c=>new Course {Id=c.Id,Code=c.Code,Name=c.Id==courses[0].Id?"Changed after fill":c.Name}),1,20,13);
             var keyset=await Get("/courses/catalog/keyset",200,1,0,0);Check(keyset!["items"]![0]!["name"]!.GetValue<string>()=="Changed after fill","keyset fresh");
             await Task.Delay(3200); // Explicit, bounded 3s test TTL; not production30s.
             courses[0].Name="Changed after fill";
             Expected(await Get("/courses/catalog",200,2,0,1),courses.Take(20),1,20,25);
+            Expected(await Get("/courses/catalog?page=2",200,2,0,1),courses.Skip(20),2,20,25);
+            Expected(await Get("/courses/catalog?page=2",200,0,1,0),courses.Skip(20),2,20,25);
+            Expected(await Get("/courses/catalog?pageSize=10",200,2,0,1),courses.Take(10),1,10,25);
+            Expected(await Get("/courses/catalog?pageSize=10",200,0,1,0),courses.Take(10),1,10,25);
+            Expected(await Get("/courses/catalog?pageSize=50",200,2,0,1),courses,1,50,25);
+            Expected(await Get("/courses/catalog?pageSize=50",200,0,1,0),courses,1,50,25);
+            Expected(await Get("/courses/catalog?page=5",200,2,0,1),[],5,20,25);
+            Expected(await Get("/courses/catalog?page=5",200,0,1,0),[],5,20,25);
+            Expected(await Get("/courses/catalog?page=6",200,2,0,0),[],6,20,25);
+            Expected(await Get("/courses/catalog?pageSize=100",200,2,0,0),courses,1,100,25);
+            Expected(await Get("/courses/catalog?search=MC54_23",200,2,0,0),courses.Skip(22).Take(1),1,20,1);
+            Expected(await Get("/courses/catalog?search=MC54_23",200,2,0,0),courses.Skip(22).Take(1),1,20,1);
             await Start(); // Real new child process/cache.
             Expected(await Get("/courses/catalog",200,2,0,1),courses.Take(20),1,20,25);
             await Start();
@@ -159,17 +173,23 @@ static class MemoryCacheChecks
             Expected(await Get("/courses/catalog",200,2,0,1),courses.Take(20),1,20,25);
             await using(var db=factory())
             {
-                using var memory=new MemoryCache(new MemoryCacheOptions());
+                using var memory=new CatalogCache();
                 var reader=new CourseCatalogReader(db);
                 await CourseCatalogEndpoint.GetAsync(reader,memory,new(TimeSpan.FromSeconds(30)),Microsoft.Extensions.Logging.Abstractions.NullLogger<CourseCatalogReader>.Instance,default);
-                var cached=memory.Get<CourseCatalogResponse>(CatalogCachePolicy.Key)!;
-                Check(cached.Items is not List<CourseListItemDto> && cached.Items is IList<CourseListItemDto>,"read-only wrapper");
+                Check(memory.TryGetValue(CatalogCacheKey.From(new()),out var cached),"cached result present");
+                Check(cached!.Items is not List<CourseListItemDto> && cached.Items is IList<CourseListItemDto>,"read-only wrapper");
                 try{((IList<CourseListItemDto>)cached.Items)[0]=new(0,"bad","bad");throw new BehaviorFailure("Mutable cache");}catch(NotSupportedException){}
                 var copy=cached.Items[0] with {Name="not shared"};
                 Check(cached.Items[0].Name==courses[0].Name&&copy.Name!="Changed after fill","record copy independent");
                 Check(!db.ChangeTracker.Entries().Any(),"no tracking");
                 Check(await db.Courses.CountAsync()==25,"reads did not insert/delete");
             }
+            await Stop();
+            // Zero-unit test budget rejects every Size=1 entry, independent of background eviction.
+            await Start(0);
+            Expected(await Get("/courses/catalog",200,2,0,1),courses.Take(20),1,20,25);
+            Expected(await Get("/courses/catalog",200,2,0,1),courses.Take(20),1,20,25);
+            Console.WriteLine("PASS capacity rejection: correct HTTP200 twice; both miss/two SQL");
             await Stop();
             await using(var db=factory()){await db.Courses.Where(c=>c.Code.StartsWith("MC54_")).ExecuteDeleteAsync();}
             await Start();

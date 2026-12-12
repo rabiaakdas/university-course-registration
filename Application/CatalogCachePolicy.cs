@@ -4,7 +4,7 @@ namespace UniversityRegistration.Application;
 
 public sealed record CatalogCachePolicy(TimeSpan Lifetime)
 {
-    public const string Key = "UniversityRegistration:Catalog:UnfilteredFirst20:v1";
+    public static bool Accepts(CourseCatalogQuery query) => query.Page <= 5 && query.PageSize is 10 or 20 or 50 && string.IsNullOrEmpty(query.Search) && !query.Credits.HasValue;
     public static CatalogCachePolicy FromConfiguration(IConfiguration configuration)
     {
         var raw = configuration["CatalogCache:Seconds"];
